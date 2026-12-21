@@ -1,0 +1,450 @@
+package dev.glass.soundbar
+
+import android.os.Build
+import android.text.format.Formatter
+import android.view.View
+import android.widget.Toast
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.Icon
+import androidx.compose.material.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import dev.liquidglass.ios27.Ios27ListRow
+import dev.liquidglass.ios27.Ios27ListSection
+import dev.liquidglass.ios27.Ios27Tokens
+import dev.liquidglass.ios27.LocalIos27PageColors
+import kotlinx.coroutines.delay
+
+@Composable
+internal fun PanelTabContent(
+    settings: PanelSettings,
+    lifecycle: Lifecycle,
+    hideMaterialValue: Boolean,
+    onChange: (PanelSettings) -> Unit,
+    onMaterialAnchorRect: (Rect) -> Unit,
+    onMaterialAnchorView: (View) -> Unit,
+    onMaterialAnchorViewRelease: (View) -> Unit,
+    onOpenMaterialMenu: () -> Unit,
+    onOpenAdjustment: (PanelAdjustment) -> Unit,
+    onOpenIconColor: (VolumeIconStream) -> Unit,
+) {
+    MaterialSection(
+        settings = settings,
+        hideMaterialValue = hideMaterialValue,
+        onChange = onChange,
+        onMaterialAnchorRect = onMaterialAnchorRect,
+        onMaterialAnchorView = onMaterialAnchorView,
+        onMaterialAnchorViewRelease = onMaterialAnchorViewRelease,
+        onOpenMaterialMenu = onOpenMaterialMenu,
+        onOpenTone = { onOpenAdjustment(PanelAdjustment.TONE) },
+    )
+    SystemUiLiquidGlassSection(settings = settings, onChange = onChange)
+    Ios27ListSection(title = stringResource(R.string.section_adjustments)) {
+        val adjustments = listOf(PanelAdjustment.RADIUS, PanelAdjustment.LENGTH, PanelAdjustment.POSITION)
+        SettingsListRows(adjustments) { adjustment ->
+            Ios27ListRow(
+                title = stringResource(adjustment.titleRes),
+                onClick = { onOpenAdjustment(adjustment) },
+            )
+        }
+    }
+    AppearanceSection(
+        settings = settings,
+        lifecycle = lifecycle,
+        onChange = onChange,
+    )
+    VolumeIconColorSection(
+        settings = settings,
+        onReset = {
+            onChange(
+                settings.copy(
+                    mediaIconColor = null,
+                    ringerIconColor = null,
+                    notificationIconColor = null,
+                    alarmIconColor = null,
+                    callIconColor = null,
+                ),
+            )
+        },
+        onSelect = onOpenIconColor,
+    )
+}
+
+@Composable
+internal fun ShortcutsTabContent(
+    settings: PanelSettings,
+    onChange: (PanelSettings) -> Unit,
+) {
+    Ios27ListSection(title = stringResource(R.string.section_shortcuts)) {
+        val switches = listOf(
+            SwitchSetting(stringResource(R.string.shortcut_ringer), settings.ringerButton) { onChange(settings.copy(ringerButton = it)) },
+            SwitchSetting(stringResource(R.string.shortcut_dnd), settings.dndButton) { onChange(settings.copy(dndButton = it)) },
+            SwitchSetting(stringResource(R.string.shortcut_headset), settings.headsetButton) { onChange(settings.copy(headsetButton = it)) },
+        )
+        SettingsListRows(switches) { row ->
+            SettingSwitchRow(row.title, row.checked, row.onCheckedChange)
+        }
+    }
+    Ios27ListSection(title = stringResource(R.string.section_headset_modes)) {
+        val colors = LocalIos27PageColors.current
+        val selectedLabel = stringResource(R.string.cd_selected)
+        SettingsListRows(EarphoneMode.entries) { mode ->
+            val checked = settings.headsetModes and mode.bit != 0
+            Ios27ListRow(
+                title = mode.title,
+                modifier = Modifier.semantics { selected = checked },
+                disclosure = false,
+                onClick = { onChange(settings.copy(headsetModes = settings.headsetModes xor mode.bit)) },
+                trailing = {
+                    if (checked) Icon(Icons.Rounded.Check, selectedLabel, tint = colors.accent, modifier = Modifier.size(22.dp))
+                },
+            )
+        }
+    }
+}
+
+private enum class ModuleSectionRow { STATUS, SCOPES, ENABLED, ICON }
+private enum class ConfigSectionRow { EXPORT, IMPORT, RESET }
+private enum class LogSectionRow { LEVEL, EXPORT, CLEAR }
+
+@Composable
+internal fun SettingsTabContent(
+    settings: PanelSettings,
+    active: Boolean,
+    scopeSnapshot: ActivationStatus.ScopeSnapshot,
+    launcherVisible: Boolean,
+    logSizeBytes: Long,
+    settingsMaterial: MaterialStyle,
+    hideMaterialValue: Boolean,
+    onChange: (PanelSettings) -> Unit,
+    onRequestScope: () -> Unit,
+    onLauncherVisibleChange: (Boolean) -> Unit,
+    onSettingsAnchorRect: (Rect) -> Unit,
+    onSettingsAnchorView: (View) -> Unit,
+    onSettingsAnchorViewRelease: (View) -> Unit,
+    onOpenSettingsMaterialMenu: () -> Unit,
+    onExportConfig: () -> Unit,
+    onImportConfig: () -> Unit,
+    onRequestResetAll: () -> Unit,
+    onOpenLogLevel: () -> Unit,
+    onExportLog: () -> Unit,
+    onRequestClearLog: () -> Unit,
+    onOpenSponsor: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scopeDetail = if (!scopeSnapshot.connected) {
+        stringResource(R.string.scope_disconnected)
+    } else {
+        listOf(
+            stringResource(R.string.scope_systemui) to scopeSnapshot.systemUi,
+            stringResource(R.string.scope_system) to scopeSnapshot.systemFramework,
+            stringResource(R.string.scope_games) to scopeSnapshot.gameSpace,
+        ).joinToString(" · ") { (name, ok) -> "$name ${if (ok) "✓" else "✕"}" }
+    }
+    Ios27ListSection(title = stringResource(R.string.section_module)) {
+        SettingsListRows(ModuleSectionRow.entries) { row ->
+            when (row) {
+                ModuleSectionRow.STATUS -> Ios27ListRow(
+                    title = stringResource(R.string.row_lsposed),
+                    detail = stringResource(if (active) R.string.status_ready else R.string.status_inactive),
+                    onClick = if (active) null else onRequestScope,
+                    disclosure = !active,
+                )
+                ModuleSectionRow.SCOPES -> Ios27ListRow(
+                    title = stringResource(R.string.row_scope_details),
+                    detail = scopeDetail,
+                    onClick = if (scopeSnapshot.systemUi && scopeSnapshot.systemFramework && scopeSnapshot.gameSpace) null else onRequestScope,
+                    disclosure = !(scopeSnapshot.systemUi && scopeSnapshot.systemFramework && scopeSnapshot.gameSpace),
+                )
+                ModuleSectionRow.ENABLED -> SettingSwitchRow(stringResource(R.string.row_enable_module), settings.enabled) {
+                    onChange(settings.copy(enabled = it))
+                }
+                ModuleSectionRow.ICON -> SettingSwitchRow(stringResource(R.string.row_show_launcher_icon), launcherVisible, onLauncherVisibleChange)
+            }
+        }
+    }
+    Ios27ListSection(title = stringResource(R.string.section_interface)) {
+        MaterialPopupRow(
+            selected = settingsMaterial,
+            hideValue = hideMaterialValue,
+            onAnchorRect = onSettingsAnchorRect,
+            onAnchorView = onSettingsAnchorView,
+            onAnchorViewRelease = onSettingsAnchorViewRelease,
+            onClick = onOpenSettingsMaterialMenu,
+        )
+    }
+    Ios27ListSection(title = stringResource(R.string.section_config)) {
+        SettingsListRows(ConfigSectionRow.entries) { row ->
+            when (row) {
+                ConfigSectionRow.EXPORT -> Ios27ListRow(
+                    title = stringResource(R.string.row_export_config),
+                    onClick = onExportConfig,
+                )
+                ConfigSectionRow.IMPORT -> Ios27ListRow(
+                    title = stringResource(R.string.row_import_config),
+                    onClick = onImportConfig,
+                )
+                ConfigSectionRow.RESET -> Ios27ListRow(
+                    title = stringResource(R.string.row_reset_all),
+                    onClick = onRequestResetAll,
+                )
+            }
+        }
+    }
+    Ios27ListSection(title = stringResource(R.string.section_logs)) {
+        val logSizeLabel = if (logSizeBytes <= 0L) {
+            stringResource(R.string.log_empty)
+        } else {
+            Formatter.formatShortFileSize(context, logSizeBytes)
+        }
+        SettingsListRows(LogSectionRow.entries) { row ->
+            when (row) {
+                LogSectionRow.LEVEL -> Ios27ListRow(
+                    title = stringResource(R.string.row_hook_log_level),
+                    detail = HookLogLevel.fromPriority(settings.hookLogLevel).title,
+                    onClick = onOpenLogLevel,
+                )
+                LogSectionRow.EXPORT -> Ios27ListRow(
+                    title = stringResource(R.string.row_export_log),
+                    detail = logSizeLabel,
+                    onClick = onExportLog,
+                )
+                LogSectionRow.CLEAR -> Ios27ListRow(
+                    title = stringResource(R.string.row_clear_log),
+                    onClick = if (logSizeBytes > 0L) onRequestClearLog else null,
+                    disclosure = logSizeBytes > 0L,
+                )
+            }
+        }
+    }
+    Ios27ListSection(title = stringResource(R.string.section_support)) {
+        Ios27ListRow(
+            title = stringResource(R.string.row_sponsor),
+            onClick = onOpenSponsor,
+        )
+    }
+    Ios27ListSection(title = stringResource(R.string.section_about)) {
+        val colors = LocalIos27PageColors.current
+        SettingsListRows(
+            listOf(
+                stringResource(R.string.about_module_version) to BuildConfig.VERSION_NAME,
+                stringResource(R.string.about_system) to "Android ${Build.VERSION.RELEASE}",
+                stringResource(R.string.about_system_version) to Build.DISPLAY.removePrefix("${Build.MODEL}_"),
+                stringResource(R.string.about_device_model) to "${Build.MANUFACTURER} ${Build.MODEL}",
+            ),
+        ) { (title, value) ->
+            Ios27ListRow(
+                title = title,
+                trailing = {
+                    Text(
+                        value,
+                        color = colors.secondaryLabel,
+                        style = Ios27Tokens.Type.Body,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(max = 200.dp),
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MaterialSection(
+    settings: PanelSettings,
+    hideMaterialValue: Boolean,
+    onChange: (PanelSettings) -> Unit,
+    onMaterialAnchorRect: (Rect) -> Unit,
+    onMaterialAnchorView: (View) -> Unit,
+    onMaterialAnchorViewRelease: (View) -> Unit,
+    onOpenMaterialMenu: () -> Unit,
+    onOpenTone: () -> Unit,
+) {
+    var dispersion by remember(settings.dispersion) { mutableStateOf(settings.dispersion) }
+    val toneDetail = when {
+        !settings.panelTintEnabled() && !settings.sliderTintEnabled() -> stringResource(R.string.tone_off)
+        !settings.panelTintEnabled() -> stringResource(R.string.tone_slider_only)
+        !settings.sliderTintEnabled() -> stringResource(R.string.tone_panel_only)
+        else -> null
+    }
+    val rows = buildList {
+        add(MaterialSectionRow.STYLE)
+        add(MaterialSectionRow.TONE)
+        if (settings.materialStyle() != MaterialStyle.COLOR_OS_17) add(MaterialSectionRow.DISPERSION)
+        if (settings.materialStyle() == MaterialStyle.COLOR_OS_17) add(MaterialSectionRow.HIGHLIGHT)
+    }
+    Ios27ListSection(title = stringResource(R.string.section_material)) {
+        SettingsListRows(rows) { row ->
+            when (row) {
+                MaterialSectionRow.STYLE -> MaterialPopupRow(
+                    selected = settings.materialStyle(),
+                    hideValue = hideMaterialValue,
+                    onAnchorRect = onMaterialAnchorRect,
+                    onAnchorView = onMaterialAnchorView,
+                    onAnchorViewRelease = onMaterialAnchorViewRelease,
+                    onClick = onOpenMaterialMenu,
+                )
+                MaterialSectionRow.TONE -> Ios27ListRow(
+                    title = stringResource(R.string.row_tone),
+                    detail = toneDetail,
+                    onClick = onOpenTone,
+                )
+                MaterialSectionRow.DISPERSION -> SettingsSlider(
+                    title = stringResource(R.string.row_dispersion),
+                    value = dispersion,
+                    defaultValue = PanelSettings.DEFAULT_DISPERSION,
+                    onValueChange = { dispersion = it },
+                    onValueChangeFinished = { onChange(settings.copy(dispersion = dispersion)) },
+                    onReset = {
+                        dispersion = PanelSettings.DEFAULT_DISPERSION
+                        onChange(settings.copy(dispersion = PanelSettings.DEFAULT_DISPERSION))
+                    },
+                )
+                MaterialSectionRow.HIGHLIGHT -> SettingSwitchRow(
+                    title = stringResource(R.string.row_border_highlight),
+                    checked = settings.borderHighlight,
+                ) { onChange(settings.copy(borderHighlight = it)) }
+            }
+        }
+    }
+}
+
+private enum class SystemUiGlassRow { NOTIFICATION, CONTROL_CENTER, SHADE_TONE, SHADE_OPACITY, SHADE_BLUR }
+
+@Composable
+private fun SystemUiLiquidGlassSection(
+    settings: PanelSettings,
+    onChange: (PanelSettings) -> Unit,
+) {
+    var shadeTone by remember(settings.shadeOverlayTone) {
+        mutableStateOf(settings.shadeOverlayTone)
+    }
+    var shadeOpacity by remember(settings.shadeOverlayOpacity) {
+        mutableStateOf(settings.shadeOverlayOpacity)
+    }
+    var shadeBlur by remember(settings.shadeBlurScale) {
+        mutableStateOf(settings.shadeBlurScale)
+    }
+    val rows = listOf(
+        SystemUiGlassRow.NOTIFICATION,
+        SystemUiGlassRow.CONTROL_CENTER,
+        SystemUiGlassRow.SHADE_TONE,
+        SystemUiGlassRow.SHADE_OPACITY,
+        SystemUiGlassRow.SHADE_BLUR,
+    )
+    Ios27ListSection(title = stringResource(R.string.section_systemui_liquid_glass)) {
+        SettingsListRows(rows) { row ->
+            when (row) {
+                SystemUiGlassRow.NOTIFICATION -> SettingSwitchRow(
+                    title = stringResource(R.string.notification_liquid_glass_title),
+                    checked = settings.notificationLiquidGlass,
+                ) { onChange(settings.copy(notificationLiquidGlass = it)) }
+                SystemUiGlassRow.CONTROL_CENTER -> SettingSwitchRow(
+                    title = stringResource(R.string.control_center_liquid_glass_title),
+                    checked = settings.controlCenterLiquidGlass,
+                ) { onChange(settings.copy(controlCenterLiquidGlass = it)) }
+                SystemUiGlassRow.SHADE_TONE -> SettingsSlider(
+                    title = stringResource(R.string.shade_overlay_tone_title),
+                    value = (shadeTone + 1f) / 2f,
+                    onValueChange = { shadeTone = it * 2f - 1f },
+                    onValueChangeFinished = { onChange(settings.copy(shadeOverlayTone = shadeTone)) },
+                    onReset = {
+                        shadeTone = 0f
+                        onChange(settings.copy(shadeOverlayTone = 0f))
+                    },
+                )
+                SystemUiGlassRow.SHADE_OPACITY -> SettingsSlider(
+                    title = stringResource(R.string.shade_overlay_opacity_title),
+                    value = shadeOpacity,
+                    defaultValue = PanelSettings.DEFAULT_TINT_OPACITY,
+                    onValueChange = { shadeOpacity = it },
+                    onValueChangeFinished = { onChange(settings.copy(shadeOverlayOpacity = shadeOpacity)) },
+                    onReset = {
+                        shadeOpacity = PanelSettings.DEFAULT_TINT_OPACITY
+                        onChange(settings.copy(shadeOverlayOpacity = PanelSettings.DEFAULT_TINT_OPACITY))
+                    },
+                )
+                SystemUiGlassRow.SHADE_BLUR -> SettingsSlider(
+                    title = stringResource(R.string.shade_blur_scale_title),
+                    value = shadeBlur,
+                    defaultValue = PanelSettings.DEFAULT_TINT_OPACITY,
+                    onValueChange = { shadeBlur = it },
+                    onValueChangeFinished = { onChange(settings.copy(shadeBlurScale = shadeBlur)) },
+                    onReset = {
+                        shadeBlur = PanelSettings.DEFAULT_TINT_OPACITY
+                        onChange(settings.copy(shadeBlurScale = PanelSettings.DEFAULT_TINT_OPACITY))
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSection(
+    settings: PanelSettings,
+    lifecycle: Lifecycle,
+    onChange: (PanelSettings) -> Unit,
+) {
+    val context = LocalContext.current
+    val blockAppHint = stringResource(R.string.toast_block_app_volume_hint)
+    var gameScopeReady by remember { mutableStateOf(ActivationStatus.hasGameScope()) }
+    LaunchedEffect(gameScopeReady, lifecycle) {
+        if (gameScopeReady) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (!gameScopeReady) {
+                gameScopeReady = ActivationStatus.hasGameScope()
+                if (gameScopeReady) break
+                delay(2_000L)
+            }
+        }
+    }
+    Ios27ListSection(title = stringResource(R.string.section_display)) {
+        val items = listOf(
+            SwitchSetting(stringResource(R.string.switch_disable_auto_thin), !settings.autoThin) { onChange(settings.copy(autoThin = !it)) },
+            SwitchSetting(stringResource(R.string.switch_hide_labels), settings.hideLabels) { onChange(settings.copy(hideLabels = it)) },
+            SwitchSetting(stringResource(R.string.switch_hide_multi_app), settings.hideMultiAppVolume) { onChange(settings.copy(hideMultiAppVolume = it)) },
+            SwitchSetting(stringResource(R.string.switch_left_side), settings.leftSide) { onChange(settings.copy(leftSide = it)) },
+            SwitchSetting(stringResource(R.string.switch_block_app_volume), settings.blockAppVolume) {
+                onChange(settings.copy(blockAppVolume = it))
+                if (it) Toast.makeText(context, blockAppHint, Toast.LENGTH_LONG).show()
+            },
+        )
+        SettingsListRows(items) { row ->
+            SettingSwitchRow(row.title, row.checked, row.onCheckedChange)
+        }
+    }
+    if (!gameScopeReady) {
+        Ios27ListSection(title = stringResource(R.string.section_game_volume)) {
+            Ios27ListRow(
+                title = stringResource(R.string.row_grant_game_scope),
+                detail = stringResource(R.string.detail_grant_game_scope),
+                onClick = {
+                    ActivationStatus.requestGameScope(context) { error ->
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            gameScopeReady = ActivationStatus.hasGameScope()
+                            if (error != null) Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
+            )
+        }
+    }
+}

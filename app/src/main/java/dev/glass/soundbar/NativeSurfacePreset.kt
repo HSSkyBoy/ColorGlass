@@ -37,16 +37,17 @@ internal data class NativeSurfacePreset(
         motionMix = NativePanelTone.adjustMix(motionMix, amount, copy = copyMix, opacityScale = opacityScale),
     )
 
-    fun applyTo(config: Any): Boolean {
+    fun applyTo(config: Any, preservePlatformMix: Boolean = false): Boolean {
+        val mixChanged = !preservePlatformMix && Reflect.call(config, "getPlatformMixConfig") !== platformMix
         val changed = Reflect.call(config, "getBlurRadius") != radius ||
             Reflect.call(config, "getBlurColor") != color ||
-            Reflect.call(config, "getPlatformMixConfig") !== platformMix ||
+            mixChanged ||
             Reflect.call(config, "getMotionBlurMixConfig") !== motionMix ||
             (motionRadius != null && Reflect.call(config, "getMotionBlurRadius") != motionRadius)
         if (!changed) return false
         Reflect.call(config, "setBlurRadius", radius)
         Reflect.call(config, "setBlurColor", color)
-        Reflect.call(config, "setPlatformMixConfig", platformMix)
+        if (!preservePlatformMix) Reflect.call(config, "setPlatformMixConfig", platformMix)
         Reflect.call(config, "setMotionBlurMixConfig", motionMix)
         if (motionRadius != null) Reflect.call(config, "setMotionBlurRadius", motionRadius)
         return true

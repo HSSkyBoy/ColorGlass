@@ -440,9 +440,226 @@ class SoundbarModule : XposedModule() {
                 installAccessoryHostsHook(view)
                 val platform = Class.forName("com.oplusos.systemui.common.blurability.platformblur.PlatformBlurDrawable", false, param.classLoader)
                 hook(platform.getDeclaredMethod("draw", android.graphics.Canvas::class.java)).intercept { chain ->
-                    NativeMaterial.beforePlatformDraw(chain.thisObject!!, chain.getArg(0) as android.graphics.Canvas)
-                    chain.proceed()
+                    val actual = chain.thisObject as android.graphics.drawable.Drawable
+                    val canvas = chain.getArg(0) as android.graphics.Canvas
+                    val handled = runCatching {
+                        NativeSystemUiGlass.drawNotificationPlatform(actual, canvas) { target ->
+                            if (target === canvas) chain.proceed() else chain.proceed(arrayOf(target))
+                        }
+                    }.onFailure { ModuleDebugLog.e("GlassSoundbar", "Notification liquid glass draw failed", it) }
+                        .getOrDefault(false)
+                    if (!handled) {
+                        NativeMaterial.beforePlatformDraw(actual, canvas)
+                        chain.proceed()
+                    }
                 }
+                runCatching {
+                    val notifBgExt = Class.forName(
+                        "com.oplus.systemui.statusbar.notification.row.NotificationBackgroundViewExtImp",
+                        false,
+                        param.classLoader,
+                    )
+                    notifBgExt.declaredMethods.filter {
+                        it.name == "draw" && it.parameterCount == 2 &&
+                            it.parameterTypes[0] == android.graphics.Canvas::class.java
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            runCatching {
+                                NativeSystemUiGlass.prepareNotification(
+                                    chain.thisObject!!,
+                                    chain.getArg(1) as? android.graphics.drawable.Drawable,
+                                )
+                            }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Notification liquid glass prepare failed", it) }
+                            chain.proceed()
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "Notification liquid glass hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Notification liquid glass hook unavailable", it) }
+                runCatching {
+                    val proxyClass = Class.forName(
+                        "com.oplusos.systemui.common.blurability.ViewBlurProxy",
+                        false,
+                        param.classLoader,
+                    )
+                    proxyClass.declaredMethods.filter {
+                        (it.name == "getBlurDrawable" && it.parameterCount == 1) ||
+                            (it.name == "getStackBlurDrawable" && it.parameterCount == 2)
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val result = chain.proceed()
+                            if (result is android.graphics.drawable.Drawable) {
+                                runCatching { NativeSystemUiGlass.registerPlatformBlur(chain.thisObject!!, result) }
+                            }
+                            result
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "ViewBlurProxy platform drawable tracker installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "ViewBlurProxy tracker unavailable", it) }
+                runCatching {
+                    val scrimEx = Class.forName(
+                        "com.oplus.systemui.statusbar.phone.ScrimControllerExImp",
+                        false,
+                        param.classLoader,
+                    )
+                    scrimEx.declaredMethods.filter {
+                        it.name == "updateBehindMixConfig" && it.parameterCount == 0
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val result = chain.proceed()
+                            runCatching { NativeSystemUiGlass.onScrimBehindUpdated(chain.thisObject!!) }
+                                .onFailure { ModuleDebugLog.w("GlassSoundbar", "Scrim backdrop overlay sync failed", it) }
+                            result
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "Scrim backdrop overlay hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Scrim backdrop overlay hook unavailable", it) }
+                runCatching {
+                    val scrimViewEx = Class.forName(
+                        "com.oplus.systemui.scrim.ScrimViewExImp",
+                        false,
+                        param.classLoader,
+                    )
+                    scrimViewEx.declaredMethods.filter {
+                        it.name == "setBlurAmount" && it.parameterCount == 2 &&
+                            it.parameterTypes[0] == Float::class.javaPrimitiveType
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val result = chain.proceed()
+                            runCatching {
+                                NativeSystemUiGlass.onScrimBlurAmount(
+                                    chain.thisObject!!,
+                                    chain.getArg(0) as Float,
+                                )
+                            }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Scrim live blur/overlay sync failed", it) }
+                            result
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "ScrimViewExImp live blur hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "ScrimViewExImp live blur hook unavailable", it) }
+                runCatching {
+                    val scrimViewClass = Class.forName(
+                        "com.android.systemui.scrim.ScrimView",
+                        false,
+                        param.classLoader,
+                    )
+                    scrimViewClass.declaredMethods.filter {
+                        it.name == "onDraw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val view = chain.thisObject as android.view.View
+                            val canvas = chain.getArg(0) as android.graphics.Canvas
+                            val handled = runCatching {
+                                NativeSystemUiGlass.onScrimDraw(view, canvas) { target ->
+                                    if (target === canvas) chain.proceed() else chain.proceed(arrayOf(target))
+                                }
+                            }.onFailure { ModuleDebugLog.w("GlassSoundbar", "ScrimView backdrop capture failed", it) }
+                                .getOrDefault(false)
+                            if (!handled) chain.proceed()
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "ScrimView backdrop capture hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "ScrimView backdrop capture hook unavailable", it) }
+                runCatching {
+                    val strokeClass = Class.forName(
+                        "com.oplus.systemui.qs.base.widget.LightStyleStrokeDrawable",
+                        false,
+                        param.classLoader,
+                    )
+                    strokeClass.declaredMethods.filter {
+                        it.name == "draw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val proxy = runCatching { Reflect.call(chain.thisObject!!, "getViewBlurProxy") }.getOrNull()
+                            val host = runCatching { proxy?.let { Reflect.call(it, "getView") as? android.view.View } }.getOrNull()
+                            val hasStrokeProxy = runCatching { Reflect.field(chain.thisObject!!, "strokeShaderProxy") != null }.getOrDefault(false)
+                            if (hasStrokeProxy && NativeSystemUiGlass.shouldHideControlCenterStroke(host?.context)) {
+                                null
+                            } else {
+                                chain.proceed()
+                            }
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "QS LightStyleStrokeDrawable hide hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "QS LightStyleStrokeDrawable hook unavailable", it) }
+                runCatching {
+                    val spotLightClass = Class.forName(
+                        "com.oplus.systemui.notification.material.NotificationSpotLightDelegate",
+                        false,
+                        param.classLoader,
+                    )
+                    spotLightClass.declaredMethods.filter {
+                        (it.name == "draw" && it.parameterCount >= 2 &&
+                            it.parameterTypes[0] == android.view.View::class.java) ||
+                            (it.name == "access\$drawInternal" && it.parameterCount >= 3 &&
+                                it.parameterTypes[1] == android.view.View::class.java)
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val viewArgIdx = if (method.name == "access\$drawInternal") 1 else 0
+                            val view = chain.getArg(viewArgIdx) as? android.view.View
+                            if (NativeSystemUiGlass.shouldHideNotificationStroke(view?.context)) null else chain.proceed()
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "NotificationSpotLightDelegate hide hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "NotificationSpotLightDelegate hook unavailable", it) }
+                runCatching {
+                    val notifParamsClass = Class.forName(
+                        "com.oplus.systemui.notification.blur.NotificationPlatFormBlurParamsManager",
+                        false,
+                        param.classLoader,
+                    )
+                    notifParamsClass.declaredMethods.filter {
+                        it.name == "getGradientStrokeLineParams" ||
+                            it.name == "getInnerShadowParams" ||
+                            it.name == "getKeyguardStackingGradientStrokeLineParams" ||
+                            it.name == "getKeyguardStackingInnerShadowParams"
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            if (NativeSystemUiGlass.shouldHideNotificationStroke(null)) null else chain.proceed()
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "NotificationPlatFormBlurParamsManager stroke hide hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "NotificationPlatFormBlurParamsManager hook unavailable", it) }
+                runCatching {
+                    val mediaBgClass = Class.forName(
+                        "com.oplus.systemui.qs.media.multilight.OplusQsMediaBackgroundDrawable",
+                        false,
+                        param.classLoader,
+                    )
+                    mediaBgClass.declaredMethods.filter {
+                        it.name == "applyShadowAndOutlineLight" && it.parameterCount == 2 &&
+                            it.parameterTypes[0] == Int::class.javaPrimitiveType
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val color = chain.getArg(0) as Int
+                            runCatching { NativeSystemUiGlass.onMediaCoverColor(color) }
+                            chain.proceed()
+                        }
+                    }
+                    mediaBgClass.declaredMethods.filter { it.name.startsWith("clearLight") }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            runCatching { NativeSystemUiGlass.onMediaCoverCleared() }
+                            chain.proceed()
+                        }
+                    }
+                    val multiLightClass = Class.forName(
+                        "com.oplus.systemui.qs.media.multilight.MultiLightDrawable",
+                        false,
+                        param.classLoader,
+                    )
+                    multiLightClass.declaredMethods.filter {
+                        it.name == "draw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val ctx = runCatching { Reflect.field(chain.thisObject!!, "context") as? Context }.getOrNull()
+                                ?: runCatching {
+                                    val activityThread = Class.forName("android.app.ActivityThread")
+                                    activityThread.getDeclaredMethod("currentApplication").invoke(null) as? Context
+                                }.getOrNull()
+                            if (NativeSystemUiGlass.shouldHideControlCenterStroke(ctx)) null else chain.proceed()
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "Media album-art highlight & MultiLightDrawable hooks installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Media album-art highlight hooks unavailable", it) }
                 val button = Class.forName("com.oplus.systemui.volume.view.OplusVolumeSideAccessoryButton", false, param.classLoader)
                 // These icons keep QS animation colors and the active DND tint.
                 // Let the native control own touch/light, but only stock icons use its tint writer.
@@ -501,6 +718,8 @@ class SoundbarModule : XposedModule() {
                 hook(method).intercept { chain ->
                     val background = chain.thisObject as android.graphics.drawable.Drawable
                     val canvas = chain.getArg(0) as android.graphics.Canvas
+                    runCatching { NativeSystemUiGlass.prepareAutoBlur(background) }
+                        .onFailure { ModuleDebugLog.w("GlassSoundbar", "Control Center liquid glass prepare failed", it) }
                     runCatching { NativeVolumeSurface.beforeDraw(background) }
                         .onFailure { ModuleDebugLog.e("GlassSoundbar", "Expanded surface draw sync failed", it) }
                     NativePanelMotion.applyBackgroundBounds(background)

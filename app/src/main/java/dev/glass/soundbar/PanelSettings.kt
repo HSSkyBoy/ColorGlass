@@ -86,6 +86,11 @@ internal data class PanelSettings(
     val nativeSliderOpacity: Float = DEFAULT_TINT_OPACITY,
     val liquidPanelOpacity: Float = DEFAULT_TINT_OPACITY,
     val liquidSliderOpacity: Float = DEFAULT_TINT_OPACITY,
+    val notificationLiquidGlass: Boolean = false,
+    val controlCenterLiquidGlass: Boolean = false,
+    val shadeOverlayTone: Float = 0f,
+    val shadeOverlayOpacity: Float = DEFAULT_TINT_OPACITY,
+    val shadeBlurScale: Float = DEFAULT_TINT_OPACITY,
 ) {
     fun isNight(context: Context): Boolean =
         context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -208,6 +213,11 @@ internal data class PanelSettings(
                         c.getColumnIndex("native_slider_opacity").let { if (it >= 0) c.getFloat(it).coerceIn(0f, 1f) else DEFAULT_TINT_OPACITY },
                         c.getColumnIndex("liquid_panel_opacity").let { if (it >= 0) c.getFloat(it).coerceIn(0f, 1f) else DEFAULT_TINT_OPACITY },
                         c.getColumnIndex("liquid_slider_opacity").let { if (it >= 0) c.getFloat(it).coerceIn(0f, 1f) else DEFAULT_TINT_OPACITY },
+                        c.getColumnIndex("notification_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
+                        c.getColumnIndex("control_center_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
+                        c.getColumnIndex("shade_overlay_tone").let { if (it >= 0) c.getFloat(it).coerceIn(-1f, 1f) else 0f },
+                        c.getColumnIndex("shade_overlay_opacity").let { if (it >= 0) c.getFloat(it).coerceIn(0f, 1f) else DEFAULT_TINT_OPACITY },
+                        c.getColumnIndex("shade_blur_scale").let { if (it >= 0) c.getFloat(it).coerceIn(0f, 1f) else DEFAULT_TINT_OPACITY },
                     ) else null
                 }
             }.onFailure { ModuleDebugLog.e("GlassSoundbar", "Panel settings provider unavailable; retaining saved settings", it) }.getOrNull()
@@ -264,11 +274,23 @@ internal data class PanelSettings(
             (p["native_slider_opacity"] as? Float ?: DEFAULT_TINT_OPACITY).coerceIn(0f, 1f),
             (p["liquid_panel_opacity"] as? Float ?: DEFAULT_TINT_OPACITY).coerceIn(0f, 1f),
             (p["liquid_slider_opacity"] as? Float ?: DEFAULT_TINT_OPACITY).coerceIn(0f, 1f),
+            p["notification_liquid_glass"] as? Boolean ?: false,
+            p["control_center_liquid_glass"] as? Boolean ?: false,
+            (p["shade_overlay_tone"] as? Float ?: 0f).coerceIn(-1f, 1f),
+            (p["shade_overlay_opacity"] as? Float ?: DEFAULT_TINT_OPACITY).coerceIn(0f, 1f),
+            (p["shade_blur_scale"] as? Float ?: DEFAULT_TINT_OPACITY).coerceIn(0f, 1f),
         )
 
         fun local(context: Context): PanelSettings {
             return fromValues(context.getSharedPreferences("panel", Context.MODE_PRIVATE).all)
         }
+
+        fun debugLogSizeBytes(context: Context): Long =
+            runCatching { File(context.filesDir, "soundbar-debug.log").takeIf { it.exists() }?.length() ?: 0L }.getOrDefault(0L)
+
+        fun clearDebugLog(context: Context): Boolean = runCatching {
+            context.contentResolver.call(uri, "clear_debug_log", null, null) != null
+        }.getOrDefault(false)
 
         fun save(context: Context, settings: PanelSettings) {
             write(context.getSharedPreferences("panel", Context.MODE_PRIVATE), settings)
@@ -306,6 +328,11 @@ internal data class PanelSettings(
                 .putFloat("native_slider_opacity", settings.nativeSliderOpacity.coerceIn(0f, 1f))
                 .putFloat("liquid_panel_opacity", settings.liquidPanelOpacity.coerceIn(0f, 1f))
                 .putFloat("liquid_slider_opacity", settings.liquidSliderOpacity.coerceIn(0f, 1f))
+                .putBoolean("notification_liquid_glass", settings.notificationLiquidGlass)
+                .putBoolean("control_center_liquid_glass", settings.controlCenterLiquidGlass)
+                .putFloat("shade_overlay_tone", settings.shadeOverlayTone.coerceIn(-1f, 1f))
+                .putFloat("shade_overlay_opacity", settings.shadeOverlayOpacity.coerceIn(0f, 1f))
+                .putFloat("shade_blur_scale", settings.shadeBlurScale.coerceIn(0f, 1f))
                 .putFloat("portrait_position", settings.portraitPosition.coerceIn(-1f, 1f))
                 .putFloat("landscape_position", settings.landscapePosition.coerceIn(-1f, 1f))
                 .putInt("hook_log_level", settings.hookLogLevel)
@@ -328,6 +355,13 @@ internal data class PanelSettings(
 }
 
 internal object ActivationStatus : XposedServiceHelper.OnServiceListener {
+    data class ScopeSnapshot(
+        val connected: Boolean,
+        val systemUi: Boolean,
+        val systemFramework: Boolean,
+        val gameSpace: Boolean,
+    )
+
     @Volatile private var service: XposedService? = null
     private val scopeRequestPending = AtomicBoolean(false)
     private val requiredScopes = listOf("com.android.systemui", "system")
@@ -363,6 +397,16 @@ internal object ActivationStatus : XposedServiceHelper.OnServiceListener {
     fun hasGameScope(): Boolean = runCatching {
         service?.scope?.contains(GameMultiAppVolume.packageName) == true
     }.getOrDefault(false)
+
+    fun scopeSnapshot(): ScopeSnapshot = runCatching {
+        val scopes = service?.scope
+        ScopeSnapshot(
+            connected = scopes != null,
+            systemUi = scopes?.contains("com.android.systemui") == true,
+            systemFramework = scopes?.contains("system") == true,
+            gameSpace = scopes?.contains(GameMultiAppVolume.packageName) == true,
+        )
+    }.getOrDefault(ScopeSnapshot(connected = false, systemUi = false, systemFramework = false, gameSpace = false))
 
     fun requestGameScope(context: Context, onResult: (String?) -> Unit) {
         requestScopes(context, requiredScopes + GameMultiAppVolume.packageName, onResult)
@@ -427,9 +471,9 @@ internal object ActivationStatus : XposedServiceHelper.OnServiceListener {
             .onFailure { Log.e("GlassSoundbar", "LSPosed settings publish failed", it) }
     }
 
-    fun requestScopeRestart() {
+    fun requestScopeRestart(onResult: (Boolean) -> Unit = {}) {
         Thread {
-            runCatching {
+            val ok = runCatching {
                 val root = ProcessBuilder("su").redirectErrorStream(true).start()
                 root.outputStream.bufferedWriter().use { writer ->
                     writer.write("killall com.android.systemui\n")
@@ -441,9 +485,11 @@ internal object ActivationStatus : XposedServiceHelper.OnServiceListener {
                 }
                 val result = root.waitFor()
                 android.util.Log.i("GlassSoundbar", "Root scope restart finished: exit=$result")
+                result == 0
             }.onFailure {
                 android.util.Log.e("GlassSoundbar", "Root scope restart failed", it)
-            }
+            }.getOrDefault(false)
+            onResult(ok)
         }.start()
     }
 
@@ -514,7 +560,7 @@ class SettingsProvider : ContentProvider() {
         }
         check(isOwnCaller() || isHookProcessCaller()) { "Only the module app or system hook processes can read settings" }
         val settings = PanelSettings.local(context!!)
-        return MatrixCursor(arrayOf("enabled", "size", "tint", "tone", "ringer_button", "dnd_button", "headset_button", "hide_labels", "radius_scale", "dark_tone", "headset_modes", "auto_thin", "left_side", "block_app_volume", "portrait_position", "landscape_position", "hook_log_level", "border_highlight", "length_scale") + VolumeIconStream.entries.map { it.key } + listOf("hide_multi_app_volume", "liquid_glass_material", "glass_style", "liquid_glass_tint", "native_panel_tint", "native_slider_tint", "native_slider_tone", "native_slider_dark_tone", "liquid_panel_tone", "liquid_panel_dark_tone", "liquid_slider_tint", "liquid_slider_tone", "liquid_slider_dark_tone", "dispersion", "native_panel_opacity", "native_slider_opacity", "liquid_panel_opacity", "liquid_slider_opacity")).apply {
+        return MatrixCursor(arrayOf("enabled", "size", "tint", "tone", "ringer_button", "dnd_button", "headset_button", "hide_labels", "radius_scale", "dark_tone", "headset_modes", "auto_thin", "left_side", "block_app_volume", "portrait_position", "landscape_position", "hook_log_level", "border_highlight", "length_scale") + VolumeIconStream.entries.map { it.key } + listOf("hide_multi_app_volume", "liquid_glass_material", "glass_style", "liquid_glass_tint", "native_panel_tint", "native_slider_tint", "native_slider_tone", "native_slider_dark_tone", "liquid_panel_tone", "liquid_panel_dark_tone", "liquid_slider_tint", "liquid_slider_tone", "liquid_slider_dark_tone", "dispersion", "native_panel_opacity", "native_slider_opacity", "liquid_panel_opacity", "liquid_slider_opacity", "notification_liquid_glass", "control_center_liquid_glass", "shade_overlay_tone", "shade_overlay_opacity", "shade_blur_scale")).apply {
             addRow(arrayOf<Any?>(
                 if (settings.enabled) 1 else 0, settings.size, settings.tint, settings.tone,
                 if (settings.ringerButton) 1 else 0, if (settings.dndButton) 1 else 0,
@@ -551,6 +597,11 @@ class SettingsProvider : ContentProvider() {
                 settings.nativeSliderOpacity,
                 settings.liquidPanelOpacity,
                 settings.liquidSliderOpacity,
+                if (settings.notificationLiquidGlass) 1 else 0,
+                if (settings.controlCenterLiquidGlass) 1 else 0,
+                settings.shadeOverlayTone,
+                settings.shadeOverlayOpacity,
+                settings.shadeBlurScale,
             ))
         }
     }
@@ -560,6 +611,13 @@ class SettingsProvider : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == "clear_debug_log") {
+            check(isOwnCaller()) { "Only the module app can clear diagnostics" }
+            synchronized(debugLock) {
+                if (debugFile.exists()) debugFile.delete()
+            }
+            return Bundle()
+        }
         check(isHookProcessCaller()) { "Only system hook processes can append module diagnostics" }
         if (method != "append_debug_log") return null
         val entry = extras?.getString("entry")?.takeLast(32 * 1024) ?: return null

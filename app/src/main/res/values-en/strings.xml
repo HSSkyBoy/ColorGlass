@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Volume Panel</string>
+
+    <!-- Bottom tabs -->
+    <string name="tab_panel">Panel</string>
+    <string name="tab_panel_title">Volume Panel</string>
+    <string name="tab_shortcuts">Shortcuts</string>
+    <string name="tab_shortcuts_title">Shortcut Buttons</string>
+    <string name="tab_settings">Settings</string>
+    <string name="tab_settings_title">Settings</string>
+    <string name="action_restart_scope">Restart Scope</string>
+
+    <!-- Sections -->
+    <string name="section_material">Material</string>
+    <string name="section_systemui_liquid_glass">SystemUI Liquid Glass</string>
+    <string name="notification_liquid_glass_title">System Notifications</string>
+    <string name="control_center_liquid_glass_title">Control Center</string>
+    <string name="shade_overlay_tone_title">Backdrop Overlay Tone</string>
+    <string name="shade_overlay_opacity_title">Backdrop Overlay Opacity</string>
+    <string name="shade_blur_scale_title">Backdrop Blur Strength</string>
+    <string name="section_adjustments">Adjustments</string>
+    <string name="section_display">Display</string>
+    <string name="section_game_volume">In-Game Volume</string>
+    <string name="section_shortcuts">Shortcut Buttons</string>
+    <string name="section_headset_modes">Headset Mode Cycle</string>
+    <string name="section_module">Module</string>
+    <string name="section_interface">Interface</string>
+    <string name="section_config">Configuration</string>
+    <string name="section_logs">Diagnostics</string>
+    <string name="section_support">Support</string>
+    <string name="section_about">About</string>
+
+    <!-- Material & Adjustments -->
+    <string name="row_material">Material</string>
+    <string name="row_tone">Base Tint</string>
+    <string name="row_dispersion">Dispersion</string>
+    <string name="row_border_highlight">Edge Highlight</string>
+    <string name="row_radius">Corner Radius</string>
+    <string name="row_length">Slider Length</string>
+    <string name="row_position">Vertical Position</string>
+
+    <string name="tone_off">Off</string>
+    <string name="tone_slider_only">Sliders Only</string>
+    <string name="tone_panel_only">Panel Only</string>
+    <string name="mode_liquid_glass">Liquid Glass</string>
+    <string name="mode_native_material">Native</string>
+    <string name="tone_section_panel">Panel · %1$s</string>
+    <string name="tone_section_slider">Sliders &amp; Buttons · %1$s</string>
+    <string name="row_enable_tint">Enable Tint</string>
+    <string name="slider_opacity">Opacity</string>
+    <string name="slider_light_mode">Light Mode</string>
+    <string name="slider_dark_mode">Dark Mode</string>
+    <string name="slider_panel_radius">Panel Corner Radius</string>
+    <string name="slider_volume_length">Volume Bar Length</string>
+    <string name="slider_portrait_position">Portrait Position</string>
+    <string name="slider_landscape_position">Landscape Position</string>
+    <string name="slider_default">Default</string>
+    <string name="slider_reset">Reset</string>
+
+    <!-- Display switches -->
+    <string name="switch_disable_auto_thin">Disable Auto-Thin Animation</string>
+    <string name="switch_hide_labels">Hide Volume Labels</string>
+    <string name="switch_hide_multi_app">Hide Auto Multi-App Volume in Games</string>
+    <string name="switch_left_side">Show Volume Bar on Left</string>
+    <string name="switch_block_app_volume">Prevent Apps Overriding Volume Bar</string>
+    <string name="toast_block_app_volume_hint">Enable System Framework (system) in LSPosed and reboot first</string>
+    <string name="row_grant_game_scope">Authorize Game Assistant Scope</string>
+    <string name="detail_grant_game_scope">Required for in-game volume bar styling and hiding automatic multi-app sliders</string>
+
+    <!-- Shortcuts -->
+    <string name="shortcut_ringer">Ringer Mode</string>
+    <string name="shortcut_dnd">Do Not Disturb</string>
+    <string name="shortcut_headset">Headset Mode</string>
+    <string name="cd_selected">Selected</string>
+    <string name="cd_done">Done</string>
+
+    <!-- Module & Scope -->
+    <string name="row_enable_module">Enable Module</string>
+    <string name="row_lsposed">LSPosed</string>
+    <string name="status_ready">Ready</string>
+    <string name="status_inactive">Inactive</string>
+    <string name="row_scope_details">Scope Status</string>
+    <string name="scope_systemui">SystemUI</string>
+    <string name="scope_system">System</string>
+    <string name="scope_games">Games</string>
+    <string name="scope_disconnected">Manager Disconnected</string>
+    <string name="row_show_launcher_icon">Show Launcher Icon</string>
+
+    <!-- Config backup / reset -->
+    <string name="row_export_config">Export Config</string>
+    <string name="row_import_config">Import Config</string>
+    <string name="row_reset_all">Reset All to Defaults</string>
+    <string name="toast_config_exported">Configuration exported</string>
+    <string name="toast_config_export_failed">Failed to export configuration</string>
+    <string name="toast_config_imported">Configuration imported</string>
+    <string name="toast_config_import_failed">Import failed: invalid config file</string>
+    <string name="toast_config_reset">All settings reset to defaults</string>
+
+    <!-- Logs -->
+    <string name="row_hook_log_level">Hook Log Level</string>
+    <string name="row_export_log">Export Logs</string>
+    <string name="row_clear_log">Clear Logs</string>
+    <string name="log_empty">Empty</string>
+    <string name="toast_log_saved">Logs saved</string>
+    <string name="toast_log_save_failed">Failed to save logs</string>
+    <string name="toast_log_cleared">Logs cleared</string>
+    <string name="toast_log_clear_failed">Failed to clear logs</string>
+
+    <!-- Support & About -->
+    <string name="row_sponsor">Sponsor</string>
+    <string name="about_module_version">Module Version</string>
+    <string name="about_system">System</string>
+    <string name="about_system_version">OS Version</string>
+    <string name="about_device_model">Device Model</string>
+
+    <!-- Confirmation Dialogs -->
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_confirm">OK</string>
+    <string name="dialog_restart_title">Restart Scope</string>
+    <string name="dialog_restart_message">SystemUI and Game Assistant will be restarted via Root to apply changes. Continue?</string>
+    <string name="dialog_restart_confirm">Restart</string>
+    <string name="toast_restart_sent">Scope restart requested</string>
+    <string name="toast_restart_failed">Restart failed. Check Root permission</string>
+    <string name="dialog_reset_title">Reset All Settings</string>
+    <string name="dialog_reset_message">All panel material, tint, opacity, geometry and icon color settings will be restored to defaults. Continue?</string>
+    <string name="dialog_reset_confirm">Reset</string>
+    <string name="dialog_clear_log_title">Clear Diagnostic Logs</string>
+    <string name="dialog_clear_log_message">Delete all locally recorded hook diagnostic logs?</string>
+    <string name="dialog_clear_log_confirm">Clear</string>
+</resources>

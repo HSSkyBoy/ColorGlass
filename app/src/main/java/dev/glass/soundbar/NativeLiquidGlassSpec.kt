@@ -69,14 +69,14 @@ internal object LiquidGlassParams {
         chromaticAberration = 0.25f,
         saturationLight = 1.28f,
         saturationDark = 1.34f,
-        rimWidthDp = 1.35f,
-        rimLight = 0.72f,
-        rimDark = 0.54f,
-        rimExponent = 2.4f,
+        rimWidthDp = 0.95f,
+        rimLight = 0.34f,
+        rimDark = 0.24f,
+        rimExponent = 3.2f,
         hairlineLight = 0f,
         hairlineDark = 0f,
-        bevelLight = 0.11f,
-        bevelDark = 0.07f,
+        bevelLight = 0.04f,
+        bevelDark = 0.025f,
     )
 
     private val ios26SliderTrack = LiquidGlassProfile(
@@ -88,14 +88,14 @@ internal object LiquidGlassParams {
         chromaticAberration = 0.22f,
         saturationLight = 1.24f,
         saturationDark = 1.30f,
-        rimWidthDp = 1.25f,
-        rimLight = 0.64f,
-        rimDark = 0.46f,
-        rimExponent = 2.3f,
+        rimWidthDp = 0.90f,
+        rimLight = 0.30f,
+        rimDark = 0.22f,
+        rimExponent = 3.0f,
         hairlineLight = 0f,
         hairlineDark = 0f,
-        bevelLight = 0.09f,
-        bevelDark = 0.06f,
+        bevelLight = 0.035f,
+        bevelDark = 0.02f,
     )
 
     private val ios26SliderProgress = LiquidGlassProfile(
@@ -107,14 +107,14 @@ internal object LiquidGlassParams {
         chromaticAberration = 0.12f,
         saturationLight = 1.12f,
         saturationDark = 1.16f,
-        rimWidthDp = 1.15f,
-        rimLight = 0.55f,
-        rimDark = 0.42f,
-        rimExponent = 2.2f,
-        hairlineLight = 0.08f,
-        hairlineDark = 0.06f,
-        bevelLight = 0.08f,
-        bevelDark = 0.05f,
+        rimWidthDp = 0.85f,
+        rimLight = 0.28f,
+        rimDark = 0.20f,
+        rimExponent = 2.8f,
+        hairlineLight = 0.04f,
+        hairlineDark = 0.03f,
+        bevelLight = 0.03f,
+        bevelDark = 0.02f,
     )
 
     private val ios26Button = LiquidGlassProfile(
@@ -126,14 +126,14 @@ internal object LiquidGlassParams {
         chromaticAberration = 0.25f,
         saturationLight = 1.28f,
         saturationDark = 1.34f,
-        rimWidthDp = 1.30f,
-        rimLight = 0.74f,
-        rimDark = 0.54f,
-        rimExponent = 2.4f,
+        rimWidthDp = 0.92f,
+        rimLight = 0.34f,
+        rimDark = 0.24f,
+        rimExponent = 3.2f,
         hairlineLight = 0f,
         hairlineDark = 0f,
-        bevelLight = 0.11f,
-        bevelDark = 0.07f,
+        bevelLight = 0.04f,
+        bevelDark = 0.025f,
     )
 
     fun profile(role: LiquidGlassSurfaceRole, style: LiquidGlassStyle): LiquidGlassProfile = when (role) {
@@ -473,6 +473,7 @@ internal const val LiquidGlassIos26Shader = """
     uniform float uRimExponent;
     uniform float uHairline;
     uniform float uBevelStrength;
+    uniform float4 uRimColor;
 
     float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
         float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
@@ -571,22 +572,38 @@ internal const val LiquidGlassIos26Shader = """
         float3 baseRgb = glass.a > 0.001 ? glass.rgb / glass.a : glass.rgb;
         float luma = dot(baseRgb, float3(0.2126, 0.7152, 0.0722));
         baseRgb = clamp(mix(float3(luma), baseRgb, uSaturation), 0.0, 1.0);
-        baseRgb = mix(baseRgb, uTint.rgb, clamp(uTint.a * uAmount, 0.0, 1.0));
+        float tintCover = clamp(uTint.a * uAmount, 0.0, 1.0);
+        baseRgb = mix(baseRgb, uTint.rgb, tintCover);
 
         if (uHighlight > 0.5) {
             float px = max(uPixelScale, 1.0);
             float rimWidth = max(uRimWidth, 0.5) * px;
-            float rimMask = smoothstep(-rimWidth * 1.45, -0.35 * px, sd) * smoothstep(0.6, -0.3 * px, sd);
+            float rimMask = smoothstep(-rimWidth * 1.15, -0.25 * px, sd) * smoothstep(0.45, -0.25 * px, sd);
             float2 dir = length(centered) > 0.001 ? centered / length(centered) : float2(0.0);
             float diag = abs(dot(dir, float2(-0.7071, -0.7071)));
             float specular = pow(diag, max(uRimExponent, 0.5));
-            float rimIntensity = (uHairline + uRimStrength * (0.16 + 0.84 * specular)) * rimMask * uAmount;
-            float3 rimColor = mix(float3(1.0), float3(0.93, 0.96, 1.0), uDark);
-            baseRgb = clamp(baseRgb + rimColor * rimIntensity, 0.0, 1.0);
+            float tintLuma = dot(uTint.rgb, float3(0.2126, 0.7152, 0.0722));
+            float3 baseRimColor = mix(float3(1.0), float3(0.93, 0.96, 1.0), uDark);
+            float3 rimColor = mix(baseRimColor, mix(baseRimColor, uTint.rgb, 0.55), tintCover);
+            rimColor = mix(rimColor, uRimColor.rgb, clamp(uRimColor.a, 0.0, 1.0));
+            float rimAtten = mix(1.0, mix(0.45, 1.0, tintLuma), tintCover * (1.0 - clamp(uRimColor.a, 0.0, 1.0)));
+            float rimIntensity = (uHairline + uRimStrength * (0.12 + 0.88 * specular)) * rimMask * uAmount * rimAtten;
+            baseRgb = clamp(baseRgb + max(rimColor - baseRgb * 0.62, float3(0.0)) * rimIntensity, 0.0, 1.0);
 
-            float bevel = smoothstep(-uRefractionHeight * 0.45, -1.0, sd) * (1.0 - smoothstep(-2.0 * px, 0.0, sd));
-            float bevelGlow = uBevelStrength * (0.25 + 0.75 * specular) * bevel * uAmount;
-            baseRgb = clamp(baseRgb + rimColor * bevelGlow, 0.0, 1.0);
+            float bevel = smoothstep(-uRefractionHeight * 0.38, -1.0, sd) * (1.0 - smoothstep(-1.5 * px, 0.0, sd));
+            float bevelGlow = uBevelStrength * (0.20 + 0.80 * specular) * bevel * uAmount * rimAtten;
+            baseRgb = clamp(baseRgb + max(rimColor - baseRgb * 0.62, float3(0.0)) * bevelGlow, 0.0, 1.0);
+
+            if (uRimColor.a > 0.01) {
+                float insetPx = max(-sd, 0.0);
+                float2 qAbs = abs(centered) - max(halfSize - radius, float2(0.0));
+                float2 nDir = max(qAbs, float2(0.0));
+                float nLen = length(nDir);
+                float ny = nLen > 0.001 ? (nDir.y / nLen) : (qAbs.y >= qAbs.x ? 1.0 : 0.0);
+                float tbMask = ny * ny;
+                float inward = pow(1.0 - clamp(insetPx / (22.0 * px), 0.0, 1.0), 2.3) * tbMask;
+                baseRgb = clamp(baseRgb + uRimColor.rgb * (inward * 0.24 * uAmount * clamp(uRimColor.a, 0.0, 1.0)), 0.0, 1.0);
+            }
         }
 
         float outAlpha = clamp(glass.a * shape, 0.0, 1.0);
@@ -616,6 +633,7 @@ internal const val LiquidGlassIos27Shader = """
     uniform float uHighlight;
     uniform float uAmount;
     uniform float uDispersion;
+    uniform float4 uRimColor;
 
     float sdRoundedRect(float2 centered, float2 halfSize, float radius) {
         float2 q = abs(centered) - (halfSize - float2(radius));
@@ -751,6 +769,10 @@ internal const val LiquidGlassIos27Shader = """
 
         if (uHighlight > 0.5) {
             float px = max(uDensity, 1.0);
+            float tintLuma = dot(uTint.rgb, luma);
+            float3 highlightTint = mix(float3(1.0), mix(float3(1.0), uTint.rgb, 0.55), cover);
+            highlightTint = mix(highlightTint, uRimColor.rgb, clamp(uRimColor.a, 0.0, 1.0));
+            float highlightAtten = mix(1.0, mix(0.45, 1.0, tintLuma), cover * (1.0 - clamp(uRimColor.a, 0.0, 1.0)));
             if (uRim.x > 0.0001) {
                 float rise2 = normal.y * normal.y;
                 float rise4 = rise2 * rise2;
@@ -759,8 +781,8 @@ internal const val LiquidGlassIos27Shader = """
                 float inner = max(inset - 0.67 * px, 0.0);
                 float band = clamp(1.0 - inner / max(uRim.y * px, 0.001), 0.0, 1.0);
                 float tail = clamp(1.0 - inner / max(4.5 * px, 0.001), 0.0, 1.0);
-                float shine = min(uRim.x * uAmount * facing * mix(band, tail, uRim.z), 1.0);
-                rgb += (float3(1.0) - (1.0 - uRimAdded) * rgb) * shine;
+                float shine = min(uRim.x * uAmount * facing * mix(band, tail, uRim.z), 1.0) * highlightAtten;
+                rgb += max(highlightTint - (1.0 - uRimAdded) * rgb, float3(0.0)) * shine;
             }
 
             float line = clamp((0.67 * px - inset) + 0.5, 0.0, 1.0) * uAmount;
@@ -770,14 +792,20 @@ internal const val LiquidGlassIos27Shader = """
                  max(uMenuRim.x, max(uMenuRim.y, uMenuRim.z)) > 0.0) && line > 0.0) {
                 half4 behindSample = sampleClamped(coord - normal * max(1.5 * px, 1.5));
                 float behindAlpha = float(behindSample.a);
-                float3 under = behindAlpha > 0.0001 ? float3(behindSample.rgb) / behindAlpha : rgb;
+                float3 under = behindAlpha > 0.0001 ? mix(float3(behindSample.rgb) / behindAlpha, uTint.rgb, cover) : rgb;
                 float3 reduced = max(under - float3(0.298), 0.22 * under);
                 rgb = mix(rgb, mix(under, reduced, clamp(darken, 0.0, 1.0)), line);
             }
 
-            if (uMenuRim.w > 0.0 && inset < 5.0 * px + 1.0) {
+            float rimReach = mix(1.0, 2.2, clamp(uRimColor.a, 0.0, 1.0));
+            if (uMenuRim.w > 0.0 && inset < 5.0 * rimReach * px + 1.0) {
                 float turn = atan(abs(centered.x), abs(centered.y));
-                rgb += float3(shineAround(turn) * shineAcross(inset) * uAmount);
+                rgb += highlightTint * (shineAround(turn) * shineAcross(inset / rimReach) * uAmount * highlightAtten);
+            }
+            if (uRimColor.a > 0.01 && inset < 22.0 * px) {
+                float tbMask = normal.y * normal.y;
+                float inward = pow(1.0 - clamp(inset / (22.0 * px), 0.0, 1.0), 2.3) * tbMask;
+                rgb += uRimColor.rgb * (inward * 0.24 * uAmount * clamp(uRimColor.a, 0.0, 1.0));
             }
         }
 

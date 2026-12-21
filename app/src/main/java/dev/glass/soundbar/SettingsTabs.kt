@@ -1,6 +1,7 @@
 package dev.glass.soundbar
 
 import android.view.animation.OvershootInterpolator
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
@@ -23,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,10 +40,14 @@ import dev.liquidglass.GlassTabBarPreset
 import dev.liquidglass.ios27.LocalIos27PageColors
 import kotlin.math.roundToInt
 
-internal enum class SettingsTab(val label: String, val title: String, private val glyphProvider: () -> GlassGlyph) {
-    PANEL("面板", "音量面板", { GlassGlyphs.sliders }),
-    SHORTCUTS("快捷", "快捷按钮", { GlassGlyphs.bolt }),
-    SETTINGS("设置", "设置", { GlassGlyphs.settings }),
+internal enum class SettingsTab(
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val titleRes: Int,
+    private val glyphProvider: () -> GlassGlyph,
+) {
+    PANEL(R.string.tab_panel, R.string.tab_panel_title, { GlassGlyphs.sliders }),
+    SHORTCUTS(R.string.tab_shortcuts, R.string.tab_shortcuts_title, { GlassGlyphs.bolt }),
+    SETTINGS(R.string.tab_settings, R.string.tab_settings_title, { GlassGlyphs.settings }),
     ;
 
     fun glyph(): GlassGlyph = glyphProvider()
@@ -62,8 +68,10 @@ internal fun SettingsTabBar(
         return
     }
     val colors = LocalIos27PageColors.current
+    val labels = SettingsTab.entries.map { stringResource(it.labelRes) }
+    val restartLabel = stringResource(R.string.action_restart_scope)
     GlassTabBar(
-        items = SettingsTab.entries.map { tab -> GlassTab(tab.label) },
+        items = labels.map { GlassTab(it) },
         selectedIndex = selectedTabIndex,
         onSelectedIndexChange = onTabSelected,
         backdrop = backdrop,
@@ -73,7 +81,7 @@ internal fun SettingsTabBar(
         preset = GlassTabBarPreset.MeloX,
         layout = GlassTabBarDefaults.layout(GlassTabBarPreset.MeloX, showSearchButton = true),
         fontFamily = FontFamily.SansSerif,
-        searchItem = GlassTab("重启作用域") { iconModifier, _, _ ->
+        searchItem = GlassTab(restartLabel) { iconModifier, _, _ ->
             AnimatedGlassGlyph(GlassGlyphs.refresh, filled = false, color = colors.label, modifier = iconModifier.size(24.dp))
         },
         onSearchClick = onRestart,
@@ -84,7 +92,7 @@ internal fun SettingsTabBar(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 AnimatedGlassGlyph(tab.glyph(), filled = active, color = tint, modifier = Modifier.size(20.dp))
                 Text(
-                    tab.label,
+                    labels[index],
                     color = tint,
                     fontSize = 11.sp,
                     lineHeight = 14.sp,

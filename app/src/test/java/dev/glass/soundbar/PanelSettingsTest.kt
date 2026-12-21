@@ -128,4 +128,43 @@ class PanelSettingsTest {
         assertEquals(0.5f, nativeDecoded.panelTintAlphaScale(), 0.0001f)
         assertEquals(1.5f, nativeDecoded.sliderTintAlphaScale(), 0.0001f)
     }
+
+    @Test
+    fun `json codec round trips full settings and rejects invalid payloads`() {
+        val original = PanelSettings(
+            enabled = true,
+            tone = -0.35f,
+            darkTone = 0.45f,
+            hideLabels = true,
+            radiusScale = 0.72f,
+            headsetModes = 10,
+            autoThin = false,
+            leftSide = true,
+            blockAppVolume = true,
+            portraitPosition = -0.2f,
+            landscapePosition = 0.3f,
+            borderHighlight = false,
+            lengthScale = 1.15f,
+            mediaIconColor = 0xFF112233.toInt(),
+            callIconColor = null,
+            hideMultiAppVolume = true,
+            liquidGlassMaterial = true,
+            glassStyle = LiquidGlassStyle.IOS26,
+            liquidGlassTint = false,
+            liquidPanelTone = -0.5f,
+            liquidSliderTone = 0.25f,
+            dispersion = 0.4f,
+            nativePanelOpacity = 0.3f,
+            nativeSliderOpacity = 0.8f,
+            liquidPanelOpacity = 0.2f,
+            liquidSliderOpacity = 0.9f,
+        )
+        val encoded = PanelSettingsJson.encode(original)
+        val decoded = PanelSettingsJson.decode(encoded).getOrThrow()
+        assertEquals(original, decoded)
+
+        assertTrue(PanelSettingsJson.decode("{}").isFailure)
+        assertTrue(PanelSettingsJson.decode("{\"unknown_key\": true}").isFailure)
+        assertTrue(PanelSettingsJson.decode("not json").isFailure)
+    }
 }

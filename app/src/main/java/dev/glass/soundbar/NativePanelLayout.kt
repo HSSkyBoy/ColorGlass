@@ -485,18 +485,28 @@ internal object NativePanelLayout {
             val allowLiveCollapsedSlider = Reflect.field(interactor, "mExpanded") != true &&
                 Reflect.field(adapter, "currentDataSource") == 0
             if (allowLiveCollapsedSlider) {
-                for (row in candidates) {
-                    val slider = Reflect.call(row, "getSlider") as? View ?: continue
-                    if (!slider.isAttachedToWindow || !slider.isLaidOut || !slider.isShown) continue
+                val leftSide = NativePanelMotion.isLeftSide(root)
+                val visibleCandidates = candidates.mapNotNull { row ->
+                    val slider = Reflect.call(row, "getSlider") as? View ?: return@mapNotNull null
+                    if (!slider.isAttachedToWindow || !slider.isLaidOut || !slider.isShown) return@mapNotNull null
                     val visible = Rect()
-                    if (!slider.getGlobalVisibleRect(visible) || visible.isEmpty) continue
-                    val rect = visualCapsuleOnScreen(slider) ?: continue
-                    if (!Rect.intersects(rect, visible) || !Rect.intersects(rect, rootRect)) continue
+                    if (!slider.getGlobalVisibleRect(visible) || visible.isEmpty) return@mapNotNull null
+                    val rect = visualCapsuleOnScreen(slider) ?: return@mapNotNull null
+                    if (!Rect.intersects(rect, visible) || !Rect.intersects(rect, rootRect)) return@mapNotNull null
+                    slider to rect
+                }
+                val chosen = if (leftSide) {
+                    visibleCandidates.minByOrNull { it.second.left }
+                } else {
+                    visibleCandidates.maxByOrNull { it.second.right }
+                }
+                if (chosen != null) {
+                    val (slider, rect) = chosen
                     NativeVolumeSurface.capture(slider, tone, material(native), panelTintEnabled, sliderTone, sliderTintEnabled, panelOpacityScale, sliderOpacityScale)
                     collapsedCapsules[root] = Rect(rect)
                     ModuleDebugLog.i(
                         "GlassSoundbar",
-                        "Collapsed geometry: capsule=$rect centerY=${rect.exactCenterY()} root=${collapsedRootBounds[root]} ${deviceSummary(root)}"
+                        "Collapsed geometry: capsule=$rect centerY=${rect.exactCenterY()} root=${collapsedRootBounds[root]} candidates=${visibleCandidates.size} leftSide=$leftSide ${deviceSummary(root)}"
                     )
                     logView("collapsed-root", root)
                     logView("collapsed-slider", slider)

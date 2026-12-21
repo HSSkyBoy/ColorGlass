@@ -13,7 +13,13 @@ import java.util.IdentityHashMap
 import java.util.WeakHashMap
 import kotlin.math.min
 
-/** Real-time AGSL optical renderer for SystemUI volume panel surfaces (iOS 26 & iOS 27). */
+internal enum class LiquidGlassScope {
+    VOLUME,
+    NOTIFICATION,
+    CONTROL_CENTER,
+}
+
+/** Real-time AGSL optical renderer for SystemUI volume, notification, and control center surfaces (iOS 26 & iOS 27). */
 internal object NativeLiquidGlass {
     private data class ShaderState(
         val style: LiquidGlassStyle,
@@ -29,6 +35,9 @@ internal object NativeLiquidGlass {
         val tintEnabled: Boolean,
         val dispersion: Float,
         val opacityScale: Float,
+        val sampledTintArgb: Int = 0,
+        val scrimArgb: Int = 0,
+        val rimColorArgb: Int = 0,
     )
 
     private class Renderer(
@@ -76,6 +85,7 @@ internal object NativeLiquidGlass {
         val optics: Any?,
         val innerShadow: Any?,
         val hasPlatformLight: Boolean,
+        val preservePlatformMix: Boolean,
         var activePreset: NativeSurfacePreset,
     )
 
@@ -92,6 +102,7 @@ internal object NativeLiquidGlass {
         val manageConfig: Boolean,
         var dispersion: Float = PanelSettings.DEFAULT_DISPERSION,
         var opacityScale: Float = 1f,
+        var scope: LiquidGlassScope = LiquidGlassScope.VOLUME,
     )
 
     private val renderers = WeakHashMap<Drawable, Renderer>()
@@ -115,6 +126,10 @@ internal object NativeLiquidGlass {
 
     fun originalPreset(config: Any): NativeSurfacePreset? = savedConfigs[config]?.original
 
+    fun isAttached(drawable: Drawable): Boolean = targets.containsKey(drawable)
+
+    fun isDrawing(): Boolean = drawing.get() == true
+
     fun attach(
         host: View,
         drawable: Drawable,
@@ -127,20 +142,67 @@ internal object NativeLiquidGlass {
         manageConfig: Boolean = true,
         dispersion: Float = PanelSettings.DEFAULT_DISPERSION,
         opacityScale: Float = 1f,
+        scope: LiquidGlassScope = LiquidGlassScope.VOLUME,
     ): Boolean {
         if (drawable.javaClass.simpleName != "AutoBlurDrawable") return false
+        val proxy = runCatching { Reflect.call(drawable, "getViewBlurProxy") }.getOrNull() ?: return false
+        return attachWithProxy(
+            host = host,
+            drawable = drawable,
+            proxy = proxy,
+            role = role,
+            style = style,
+            tone = tone,
+            highlightEnabled = highlightEnabled,
+            tintEnabled = tintEnabled,
+            fixedRadius = fixedRadius,
+            manageConfig = manageConfig,
+            dispersion = dispersion,
+            opacityScale = opacityScale,
+            scope = scope,
+        )
+    }
+
+    fun attachWithProxy(
+        host: View,
+        drawable: Drawable,
+        proxy: Any,
+        role: LiquidGlassSurfaceRole,
+        style: LiquidGlassStyle,
+        tone: Float,
+        highlightEnabled: Boolean,
+        tintEnabled: Boolean = true,
+        fixedRadius: Float? = null,
+        manageConfig: Boolean = true,
+        dispersion: Float = PanelSettings.DEFAULT_DISPERSION,
+        opacityScale: Float = 1f,
+        scope: LiquidGlassScope = LiquidGlassScope.VOLUME,
+        blurScale: Float = 1f,
+    ): Boolean {
         return runCatching {
-            val proxy = runCatching { Reflect.call(drawable, "getViewBlurProxy") }.getOrNull() ?: return@runCatching false
             val config = runCatching { Reflect.call(proxy, "getBlurConfig") }.getOrNull() ?: return@runCatching false
             if (manageConfig) {
-                val targetBlur = LiquidGlassParams.blurRadius(role, style)
+                val targetBlur = when (scope) {
+                    LiquidGlassScope.NOTIFICATION -> 20
+                    LiquidGlassScope.CONTROL_CENTER ->
+                        if (role == LiquidGlassSurfaceRole.PANEL) 20 else 16
+                    LiquidGlassScope.VOLUME -> LiquidGlassParams.blurRadius(role, style)
+                }
+                // Preserve live platformMixConfig for Control Center & Notifications so:
+                // 1) MixColorTileDrawable / MixColorPluginDrawable do not skip super.draw()
+                // 2) Live active/inactive overlay colors can be sampled into uTint on every frame.
+                val preservePlatformMix = scope != LiquidGlassScope.VOLUME
+                val clearMix = if (preservePlatformMix) {
+                    null
+                } else {
+                    clearMixConfig(proxy.javaClass.classLoader)
+                }
                 val saved = savedConfigs.getOrPut(config) {
                     val onePlus15 = DeviceProfile.current == DeviceProfile.ONEPLUS_15
                     val stroke = if (onePlus15) runCatching { Reflect.call(config, "getGradientStrokeLineParam") }.getOrNull() else null
                     val optics = if (onePlus15) runCatching { Reflect.call(config, "getOpticsParams") }.getOrNull() else null
                     val innerShadow = if (onePlus15) runCatching { Reflect.call(config, "getInnerShadowParams") }.getOrNull() else null
                     val original = NativeSurfacePreset.capture(config)
-                    val clearMix = clearMixConfig(proxy.javaClass.classLoader)
                     SavedConfig(
                         proxy = proxy,
                         config = config,
@@ -149,10 +211,10 @@ internal object NativeLiquidGlass {
                         optics = optics,
                         innerShadow = innerShadow,
                         hasPlatformLight = onePlus15,
+                        preservePlatformMix = preservePlatformMix,
                         activePreset = original.liquidGlass(clearMix, targetBlur),
                     )
                 }
-                val clearMix = clearMixConfig(proxy.javaClass.classLoader)
                 saved.activePreset = saved.original.liquidGlass(clearMix, targetBlur)
                 if (applyLiquidConfig(saved)) {
                     Reflect.call(proxy, "applyBlurConfig")
@@ -170,6 +232,7 @@ internal object NativeLiquidGlass {
                 existing.fixedRadius = fixedRadius
                 existing.dispersion = dispersion
                 existing.opacityScale = opacityScale
+                existing.scope = scope
             } else {
                 targets[drawable] = SurfaceTarget(
                     host = WeakReference(host),
@@ -184,12 +247,13 @@ internal object NativeLiquidGlass {
                     manageConfig = manageConfig,
                     dispersion = dispersion,
                     opacityScale = opacityScale,
+                    scope = scope,
                 )
             }
             renderers[drawable]?.lastState = null
             true
         }.onFailure { error ->
-            ModuleDebugLog.e("GlassSoundbar", "LiquidGlass attach failed role=$role", error)
+            ModuleDebugLog.e("GlassSoundbar", "LiquidGlass attach failed role=$role scope=$scope", error)
         }.getOrDefault(false)
     }
 
@@ -317,16 +381,25 @@ internal object NativeLiquidGlass {
         }
         clearProxyPlatformShader(target.proxy)
         val rawAmount = readBlurAmount(target.proxy)
-        if (rawAmount <= 0.001f && target.role == LiquidGlassSurfaceRole.PANEL) return true
+        if (rawAmount <= 0.001f && target.role == LiquidGlassSurfaceRole.PANEL && target.scope == LiquidGlassScope.VOLUME) return true
         val amount = if (rawAmount <= 0.001f) 1f else rawAmount
         val renderer = renderers.getOrPut(drawable) { Renderer() }
         val shader = renderer.obtainShader(target.style) ?: return false
 
         val w = bounds.width().toFloat()
         val h = bounds.height().toFloat()
-        val radius = resolveRadius(target, host, w, h)
+        val density = host.resources.displayMetrics.density.coerceAtLeast(1f)
+        val radius = resolveRadius(target, host, drawable, w, h, density)
+        val sampledTintArgb = if (target.scope != LiquidGlassScope.VOLUME) {
+            sampleNativeOverlayArgb(target.config)
+        } else 0
+        val scrimArgb = if (target.scope != LiquidGlassScope.VOLUME) {
+            NativeSystemUiGlass.currentScrimOverlayArgb
+        } else 0
+        val rimColorArgb = if (target.scope != LiquidGlassScope.VOLUME) {
+            NativeSystemUiGlass.resolveMediaRimColor(host)
+        } else 0
         return runCatching {
-            val density = host.resources.displayMetrics.density.coerceAtLeast(1f)
             val night = host.resources.configuration.isNightModeActive
             val node = renderer.node
             node.setPosition(bounds.left, bounds.top, bounds.right, bounds.bottom)
@@ -334,10 +407,14 @@ internal object NativeLiquidGlass {
             val previousDrawing = drawing.get()
             drawing.set(true)
             try {
-                if (bounds.left != 0 || bounds.top != 0) {
-                    rec.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+                val usedScrim = target.scope != LiquidGlassScope.VOLUME &&
+                    NativeSystemUiGlass.drawCapturedScrimBackdrop(rec, host, bounds)
+                if (!usedScrim) {
+                    if (bounds.left != 0 || bounds.top != 0) {
+                        rec.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+                    }
+                    drawOriginal(rec)
                 }
-                drawOriginal(rec)
             } finally {
                 drawing.set(previousDrawing)
                 node.endRecording()
@@ -356,6 +433,9 @@ internal object NativeLiquidGlass {
                 tintEnabled = target.tintEnabled,
                 dispersion = target.dispersion,
                 opacityScale = target.opacityScale,
+                sampledTintArgb = sampledTintArgb,
+                scrimArgb = scrimArgb,
+                rimColorArgb = rimColorArgb,
             )
             if (renderer.lastState != state) {
                 when (target.style) {
@@ -368,6 +448,9 @@ internal object NativeLiquidGlass {
                         night = night,
                         amount = amount,
                         target = target,
+                        sampledTintArgb = sampledTintArgb,
+                        scrimArgb = scrimArgb,
+                        rimColorArgb = rimColorArgb,
                     )
                     LiquidGlassStyle.IOS27 -> bindIos27Shader(
                         shader = shader,
@@ -378,6 +461,9 @@ internal object NativeLiquidGlass {
                         night = night,
                         amount = amount,
                         target = target,
+                        sampledTintArgb = sampledTintArgb,
+                        scrimArgb = scrimArgb,
+                        rimColorArgb = rimColorArgb,
                     )
                 }
                 node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
@@ -400,9 +486,16 @@ internal object NativeLiquidGlass {
         night: Boolean,
         amount: Float,
         target: SurfaceTarget,
+        sampledTintArgb: Int = 0,
+        scrimArgb: Int = 0,
+        rimColorArgb: Int = 0,
     ) {
         val spec = LiquidGlassParams.profile(target.role, LiquidGlassStyle.IOS26)
-        val tint = LiquidGlassParams.tintRgba(night, target.tone, target.role, LiquidGlassStyle.IOS26, target.tintEnabled, target.opacityScale)
+        val tint = if (target.scope != LiquidGlassScope.VOLUME) {
+            systemUiGlassTint(sampledTintArgb, scrimArgb, target.opacityScale)
+        } else {
+            LiquidGlassParams.tintRgba(night, target.tone, target.role, LiquidGlassStyle.IOS26, target.tintEnabled, target.opacityScale)
+        }
         shader.setFloatUniform("uSize", w, h)
         shader.setFloatUniform("uRadius", radius.coerceAtLeast(0f))
         shader.setFloatUniform(
@@ -421,11 +514,13 @@ internal object NativeLiquidGlass {
         shader.setFloatUniform("uDark", if (night) 1f else 0f)
         shader.setFloatUniform("uPixelScale", density)
         shader.setFloatUniform("uSaturation", if (night) spec.saturationDark else spec.saturationLight)
-        shader.setFloatUniform("uRimWidth", spec.rimWidthDp)
+        val widthBoost = if (rimColorArgb != 0) 1.8f else 1f
+        shader.setFloatUniform("uRimWidth", spec.rimWidthDp * widthBoost)
         shader.setFloatUniform("uRimStrength", if (night) spec.rimDark else spec.rimLight)
         shader.setFloatUniform("uRimExponent", spec.rimExponent)
         shader.setFloatUniform("uHairline", if (night) spec.hairlineDark else spec.hairlineLight)
         shader.setFloatUniform("uBevelStrength", if (night) spec.bevelDark else spec.bevelLight)
+        bindRimColorUniform(shader, rimColorArgb)
     }
 
     private fun bindIos27Shader(
@@ -437,19 +532,29 @@ internal object NativeLiquidGlass {
         night: Boolean,
         amount: Float,
         target: SurfaceTarget,
+        sampledTintArgb: Int = 0,
+        scrimArgb: Int = 0,
+        rimColorArgb: Int = 0,
     ) {
         val spec = LiquidGlassParams.ios27Spec(target.role, night, target.tone, target.tintEnabled, target.opacityScale)
         val turns = LiquidGlassParams.menuRimTurns(w, h, radius)
-        val shine = spec.menuRimShine
+        val shine = if (rimColorArgb != 0) maxOf(spec.menuRimShine, 0.34f) else spec.menuRimShine
+        val brightness = spec.brightness
         shader.setFloatUniform("uSize", w, h)
         shader.setFloatUniform("uRadius", radius.coerceAtLeast(0f))
         shader.setFloatUniform("uDensity", density)
         shader.setFloatUniform("uRefractionPx", spec.refractionDp * density)
         shader.setFloatUniform("uBevelPx", spec.bevelDp * density)
         shader.setFloatUniform("uSaturation", spec.saturation)
-        shader.setFloatUniform("uBrightness", spec.brightness)
-        shader.setFloatUniform("uTint", spec.tintR, spec.tintG, spec.tintB, spec.tintAlpha)
-        shader.setFloatUniform("uContrast", spec.contrast)
+        shader.setFloatUniform("uBrightness", brightness)
+        if (target.scope != LiquidGlassScope.VOLUME) {
+            val tint = systemUiGlassTint(sampledTintArgb, scrimArgb, target.opacityScale)
+            shader.setFloatUniform("uTint", tint[0], tint[1], tint[2], tint[3])
+            shader.setFloatUniform("uContrast", 0f)
+        } else {
+            shader.setFloatUniform("uTint", spec.tintR, spec.tintG, spec.tintB, spec.tintAlpha)
+            shader.setFloatUniform("uContrast", spec.contrast)
+        }
         shader.setFloatUniform("uRim", spec.rim, spec.rimWidthDp, spec.rimTail, spec.rimFocus)
         shader.setFloatUniform("uRimAdded", spec.rimAdded)
         shader.setFloatUniform("uHairline", spec.hairline, spec.hairlineSide)
@@ -461,6 +566,18 @@ internal object NativeLiquidGlass {
         shader.setFloatUniform("uHighlight", if (target.highlightEnabled) 1f else 0f)
         shader.setFloatUniform("uAmount", amount)
         shader.setFloatUniform("uDispersion", LiquidGlassParams.chromaticAberration(target.role, target.dispersion))
+        bindRimColorUniform(shader, rimColorArgb)
+    }
+
+    private fun bindRimColorUniform(shader: RuntimeShader, rimColorArgb: Int) {
+        if (rimColorArgb == 0) {
+            shader.setFloatUniform("uRimColor", 1f, 1f, 1f, 0f)
+            return
+        }
+        val r = (((rimColorArgb ushr 16) and 0xFF) / 255f * 1.15f).coerceIn(0f, 1f)
+        val g = (((rimColorArgb ushr 8) and 0xFF) / 255f * 1.15f).coerceIn(0f, 1f)
+        val b = ((rimColorArgb and 0xFF) / 255f * 1.15f).coerceIn(0f, 1f)
+        shader.setFloatUniform("uRimColor", r, g, b, 0.88f)
     }
 
     fun detachView(view: View) {
@@ -486,13 +603,11 @@ internal object NativeLiquidGlass {
         }
     }
 
-    fun restoreAll() {
-        renderers.values.forEach { it.node.discardDisplayList() }
-        renderers.clear()
-        targets.clear()
-        val saved = savedConfigs.values.toList()
-        savedConfigs.clear()
-        saved.forEach(::restoreSavedConfig)
+    fun restoreAll() = restoreScope(LiquidGlassScope.VOLUME)
+
+    fun restoreScope(scope: LiquidGlassScope) {
+        val toRemove = targets.entries.filter { it.value.scope == scope }.map { it.key }
+        toRemove.forEach(::detachDrawable)
     }
 
     fun beforePlatformDraw(actual: Any): Boolean {
@@ -515,6 +630,8 @@ internal object NativeLiquidGlass {
      */
     internal fun clearPlatformShader(actual: Any): Boolean = runCatching {
         val renderer = Reflect.call(actual, "getBlurDrawable") ?: return@runCatching false
+        runCatching { Reflect.call(renderer, "setGradientStrokeLineParams", null) }
+        runCatching { Reflect.call(renderer, "setInnerShadowParams", null) }
         if (Reflect.call(renderer, "getEnableShader") != true) return@runCatching false
         runCatching { Reflect.call(renderer, "setShaderBlendParams", ArrayList<Any>()) }
         Reflect.call(renderer, "setEnableBlurShader", false)
@@ -540,23 +657,122 @@ internal object NativeLiquidGlass {
         ModuleDebugLog.w("GlassSoundbar", "Failed to clear platform blend params", error)
     }.getOrDefault(false)
 
-    private fun resolveRadius(target: SurfaceTarget, host: View, width: Float, height: Float): Float {
-        target.fixedRadius?.let { return it }
+    private fun resolveRadius(
+        target: SurfaceTarget,
+        host: View,
+        drawable: Drawable,
+        width: Float,
+        height: Float,
+        density: Float,
+    ): Float {
+        target.fixedRadius?.takeIf { it > 0f }?.let { return it.coerceAtMost(min(width, height) * 0.5f) }
         val capsule = min(width, height) * 0.5f
+        val configRadius = readConfigCornerRadius(target.config, drawable)
         val dynamic = when (target.role) {
             LiquidGlassSurfaceRole.SLIDER_TRACK ->
-                runCatching { Reflect.call(host, "getCurBackgroundRadius") as? Float }.getOrNull()
+                runCatching { Reflect.call(host, "getCurBackgroundRadius") as? Float }.getOrNull() ?: configRadius
             LiquidGlassSurfaceRole.SLIDER_PROGRESS ->
-                runCatching { Reflect.field(host, "mCurProgressRadius") as? Float }.getOrNull()
-            LiquidGlassSurfaceRole.BUTTON ->
-                runCatching { Reflect.call(target.config, "getCornerRadius") as? Float }.getOrNull()
-            LiquidGlassSurfaceRole.PANEL -> capsule
+                runCatching { Reflect.field(host, "mCurProgressRadius") as? Float }.getOrNull() ?: configRadius
+            LiquidGlassSurfaceRole.BUTTON -> configRadius
+            LiquidGlassSurfaceRole.PANEL ->
+                if (target.scope == LiquidGlassScope.VOLUME) capsule else configRadius
         }
-        return dynamic?.takeIf { it > 0f } ?: capsule
+        dynamic?.takeIf { it > 0f }?.let { resolved ->
+            val clamped = resolved.coerceAtMost(capsule)
+            if (target.scope == LiquidGlassScope.CONTROL_CENTER && target.role == LiquidGlassSurfaceRole.PANEL &&
+                min(width, height) > 96f * density) {
+                NativeSystemUiGlass.recordControlCenterPanelRadius(clamped)
+            }
+            return clamped
+        }
+        if (target.scope != LiquidGlassScope.VOLUME && target.role == LiquidGlassSurfaceRole.PANEL &&
+            min(width, height) > 96f * density) {
+            return (28f * density).coerceAtMost(capsule)
+        }
+        return capsule
+    }
+
+    private fun readConfigCornerRadius(config: Any, drawable: Drawable): Float? {
+        runCatching {
+            val provider = Reflect.call(config, "getPathProvider") ?: return@runCatching null
+            (Reflect.call(provider, "getCornerRadius", drawable) as? Float)?.takeIf { it > 0f }
+        }.getOrNull()?.let { return it }
+        runCatching { (Reflect.call(config, "getCornerRadius") as? Float)?.takeIf { it > 0f } }
+            .getOrNull()?.let { return it }
+        runCatching {
+            val cornerParam = Reflect.call(config, "getGradientStrokeCornerParam") ?: return@runCatching null
+            (Reflect.call(cornerParam, "getRadius") as? Float)?.takeIf { it > 0f }
+        }.getOrNull()?.let { return it }
+        runCatching {
+            (Reflect.call(config, "getCornerRadiusFloatArray") as? FloatArray)?.firstOrNull { it > 0f }
+        }.getOrNull()?.let { return it }
+        runCatching { (Reflect.call(config, "getLeftTopCornerRadius") as? Float)?.takeIf { it > 0f } }
+            .getOrNull()?.let { return it }
+        return null
+    }
+
+    private fun sampleNativeOverlayArgb(config: Any): Int {
+        val mix = runCatching { Reflect.call(config, "getPlatformMixConfig") }.getOrNull()
+        if (mix != null) {
+            val sampled = extractMixArgb(mix)
+            if ((sampled ushr 24) > 0) return sampled
+        }
+        return savedConfigs[config]?.original?.color ?: 0
+    }
+
+    internal fun extractMixArgb(mix: Any): Int = runCatching {
+        val fg = runCatching { Reflect.call(mix, "getForegroundShaderParam") }.getOrNull()?.let(::extractShaderParamArgb) ?: 0
+        val bg = runCatching { Reflect.call(mix, "getBackgroundShaderParam") }.getOrNull()?.let(::extractShaderParamArgb)
+            ?: runCatching { Reflect.call(mix, "getMixColor") }.getOrNull()?.let(::extractShaderParamArgb)
+            ?: 0
+        val combined = compositeOver(fg, bg)
+        if ((combined ushr 24) > 0) combined
+        else (runCatching { Reflect.call(mix, "getPlaceHolderColor") as? Int }.getOrNull() ?: 0)
+    }.getOrDefault(0)
+
+    private fun extractShaderParamArgb(param: Any): Int {
+        val top = runCatching { Reflect.call(param, "getTopLayerColor") as? Int }.getOrNull() ?: 0
+        val bottom = runCatching { Reflect.call(param, "getBottomLayerColor") as? Int }.getOrNull() ?: 0
+        return compositeOver(top, bottom)
+    }
+
+    private fun compositeOver(src: Int, dst: Int): Int {
+        val sa = ((src ushr 24) and 0xFF) / 255f
+        val da = ((dst ushr 24) and 0xFF) / 255f
+        if (sa <= 0.001f) return dst
+        if (da <= 0.001f) return src
+        val outA = sa + da * (1f - sa)
+        if (outA <= 0.001f) return 0
+        fun mixCh(shift: Int): Int {
+            val sc = ((src ushr shift) and 0xFF) / 255f
+            val dc = ((dst ushr shift) and 0xFF) / 255f
+            val oc = (sc * sa + dc * da * (1f - sa)) / outA
+            return (oc * 255f).toInt().coerceIn(0, 255) shl shift
+        }
+        return ((outA * 255f).toInt().coerceIn(0, 255) shl 24) or mixCh(16) or mixCh(8) or mixCh(0)
+    }
+
+    private fun systemUiGlassTint(sampledTintArgb: Int, scrimArgb: Int, opacityScale: Float): FloatArray {
+        // Because the glass directly refracts the already-blurred & tinted ScrimView backdrop,
+        // only apply a light optical tint from the tile/notification's own state.
+        return sampledTintToRgba(sampledTintArgb, opacityScale)
+    }
+
+    private fun sampledTintToRgba(argb: Int, opacityScale: Float): FloatArray {
+        if (argb == 0) return floatArrayOf(0f, 0f, 0f, 0f)
+        val rawAlpha = ((argb ushr 24) and 0xFF) / 255f
+        val a = (rawAlpha * 0.34f * opacityScale.coerceIn(0f, 2f)).coerceIn(0f, 0.24f)
+        if (a <= 0.001f) return floatArrayOf(0f, 0f, 0f, 0f)
+        return floatArrayOf(
+            ((argb ushr 16) and 0xFF) / 255f,
+            ((argb ushr 8) and 0xFF) / 255f,
+            (argb and 0xFF) / 255f,
+            a,
+        )
     }
 
     private fun applyLiquidConfig(saved: SavedConfig): Boolean {
-        var changed = saved.activePreset.applyTo(saved.config)
+        var changed = saved.activePreset.applyTo(saved.config, preservePlatformMix = saved.preservePlatformMix)
         if (saved.hasPlatformLight) {
             if (runCatching { Reflect.call(saved.config, "getGradientStrokeLineParam") }.getOrNull() != null) {
                 runCatching { Reflect.call(saved.config, "setGradientStrokeLineParam", null) }
@@ -600,7 +816,7 @@ internal object NativeLiquidGlass {
         }.getOrNull()
     }
 
-    private fun clearMixConfig(loader: ClassLoader?): Any? = runCatching {
+    internal fun clearMixConfig(loader: ClassLoader?): Any? = runCatching {
         Class.forName("com.oplusos.systemui.common.blurability.BlurMixConfig\$None", false, loader)
             .getField("INSTANCE")
             .get(null)

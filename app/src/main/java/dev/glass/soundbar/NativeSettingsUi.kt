@@ -205,22 +205,24 @@ internal fun NativeSettingsTabBar(selected: Int, onSelected: (Int) -> Unit, onRe
     val refreshIcon = remember(resources) {
         BitmapDrawable(resources, renderGlassGlyphBitmap(resources, GlassGlyphs.refresh, filled = false, tint = Color.WHITE))
     }
+    val labels = SettingsTab.entries.map { resources.getString(it.labelRes) }
+    val restartLabel = resources.getString(R.string.action_restart_scope)
     // Navigation already contributes 16dp on each side; the circular action has none.
     Row(modifier.widthIn(max = Ios27Tokens.ReadableWidth.dp).fillMaxWidth()
         .padding(end = Ios27Tokens.RowPadding.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.CenterHorizontally),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         NativeSettingsControl(session, Modifier.weight(1f, fill = false).wrapContentHeight(), create = {
-            session.createNavigation(SettingsTab.entries.mapIndexed { index, tab ->
-                ColorOs17NavigationItem(index + 1, tab.label, if (index == selected) filled[index] else outlined[index])
+            session.createNavigation(SettingsTab.entries.mapIndexed { index, _ ->
+                ColorOs17NavigationItem(index + 1, labels[index], if (index == selected) filled[index] else outlined[index])
             }, selected + 1) { select.value(it - 1) }
         }, update = { view ->
             session.updateNavigation(view, selected + 1).map {
-                tintNativeNavigationIcons(view, selected, outlined, filled)
+                tintNativeNavigationIcons(view, selected, labels, outlined, filled)
             }
         })
         NativeSettingsControl(session, Modifier.size(62.dp), create = {
-            session.createFloatingActionButton("重启作用域", refreshIcon) { restart.value() }
+            session.createFloatingActionButton(restartLabel, refreshIcon) { restart.value() }
         })
     }
 }
@@ -229,6 +231,7 @@ internal fun NativeSettingsTabBar(selected: Int, onSelected: (Int) -> Unit, onRe
 private fun tintNativeNavigationIcons(
     navigation: View,
     selected: Int,
+    labels: List<String>,
     outlined: List<Drawable>,
     filled: List<Drawable>,
 ) {
@@ -236,10 +239,10 @@ private fun tintNativeNavigationIcons(
         yield(view)
         if (view is ViewGroup) repeat(view.childCount) { yieldAll(descendants(view.getChildAt(it))) }
     }
-    SettingsTab.entries.forEachIndexed { index, tab ->
+    labels.forEachIndexed { index, label ->
         val item = navigation.findViewById<View>(index + 1) ?: return@forEachIndexed
         val views = descendants(item).toList()
-        val title = views.filterIsInstance<TextView>().firstOrNull { it.text.toString() == tab.label }
+        val title = views.filterIsInstance<TextView>().firstOrNull { it.text.toString() == label }
             ?: return@forEachIndexed
         val icon = views.filterIsInstance<ImageView>().firstOrNull() ?: return@forEachIndexed
         icon.setImageDrawable(if (index == selected) filled[index] else outlined[index])
