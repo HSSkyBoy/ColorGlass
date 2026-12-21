@@ -446,7 +446,7 @@ internal object NativeLiquidGlass {
             target.scope == LiquidGlassScope.LOCKSCREEN -> when {
                 host.isActivated -> 0xF5FFFFFF.toInt()
                 host.isPressed -> 0xD9FFFFFF.toInt()
-                else -> 0x24FFFFFF
+                else -> 0x18FFFFFF
             }
             else -> 0
         }
@@ -462,8 +462,7 @@ internal object NativeLiquidGlass {
             drawing.set(true)
             try {
                 val usedScrim = target.scope != LiquidGlassScope.VOLUME &&
-                    target.scope != LiquidGlassScope.LOCKSCREEN &&
-                    NativeSystemUiGlass.drawCapturedScrimBackdrop(rec, host, bounds)
+                    NativeSystemUiGlass.drawCapturedScrimBackdrop(rec, host, bounds, target.scope)
                 if (!usedScrim) {
                     if (bounds.left != 0 || bounds.top != 0) {
                         rec.translate(-bounds.left.toFloat(), -bounds.top.toFloat())

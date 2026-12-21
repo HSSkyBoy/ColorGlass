@@ -12,6 +12,91 @@ class SoundbarModule : XposedModule() {
     private val hookedBaseDrawableLoaders = java.util.Collections.synchronizedSet(
         java.util.Collections.newSetFromMap(java.util.WeakHashMap<ClassLoader, Boolean>())
     )
+    private val hookedPluginLoaders = java.util.Collections.synchronizedSet(
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap<ClassLoader, Boolean>())
+    )
+    private val hookedClockLoaders = java.util.Collections.synchronizedSet(
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap<ClassLoader, Boolean>())
+    )
+
+    private fun installClockPluginHooks(loader: ClassLoader?) {
+        if (loader == null || !hookedClockLoaders.add(loader)) return
+        runCatching {
+            val clockTextClass = Class.forName(
+                "com.oplus.keyguard.clock.digital.widget.MyCustomizedTextView",
+                false,
+                loader,
+            )
+            clockTextClass.declaredMethods.filter {
+                it.name == "onDraw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
+            }.forEach { method ->
+                hook(method).intercept { chain ->
+                    val view = chain.thisObject as? android.view.View
+                    val canvas = chain.getArg(0) as? android.graphics.Canvas
+                    val handled = if (view != null && canvas != null) {
+                        runCatching {
+                            NativeClockLiquidGlass.onDraw(view, canvas) { target ->
+                                if (target === canvas) chain.proceed() else chain.proceed(arrayOf(target))
+                            }
+                        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Clock liquid glass draw failed", it) }
+                            .getOrDefault(false)
+                    } else false
+                    if (!handled) chain.proceed()
+                }
+            }
+            ModuleDebugLog.i("GlassSoundbar", "Lockscreen clock MyCustomizedTextView liquid glass hook installed")
+        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Lockscreen clock plugin hook unavailable", it) }
+    }
+
+    private fun installSystemUiPluginHooks(loader: ClassLoader?) {
+        if (loader == null || !hookedPluginLoaders.add(loader)) return
+        val hookedDrawClasses = HashSet<Class<*>>()
+        fun hookDrawableClassDraw(drawableClass: Class<*>, label: String) {
+            if (!android.graphics.drawable.Drawable::class.java.isAssignableFrom(drawableClass)) return
+            if (!hookedDrawClasses.add(drawableClass)) return
+            drawableClass.declaredMethods.filter {
+                it.name == "draw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
+            }.forEach { method ->
+                hook(method).intercept { chain ->
+                    if (NativeSystemUiGlass.shouldHideNotificationStroke(null)) null else chain.proceed()
+                }
+            }
+            ModuleDebugLog.i("GlassSoundbar", "SystemUIPlugin $label draw hide hook installed: ${drawableClass.name}")
+        }
+        runCatching {
+            val pageBgClass = Class.forName(
+                "com.oplus.systemui.plugins.shared.template.page.view.PageBackgroundView",
+                false,
+                loader,
+            )
+            pageBgClass.declaredFields.forEach { field ->
+                hookDrawableClassDraw(field.type, "PageLightDrawable")
+            }
+            pageBgClass.declaredMethods.filter {
+                it.name == "setMultiLightParams" && it.parameterCount == 1
+            }.forEach { method ->
+                hook(method).intercept { chain ->
+                    val view = chain.thisObject as? android.view.View
+                    if (NativeSystemUiGlass.shouldHideNotificationStroke(view?.context)) {
+                        chain.proceed(arrayOf(emptyList<Any>()))
+                    } else {
+                        chain.proceed()
+                    }
+                }
+            }
+            ModuleDebugLog.i("GlassSoundbar", "SystemUIPlugin PageBackgroundView MultiLight hide hook installed")
+        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "SystemUIPlugin PageBackgroundView hook unavailable", it) }
+        runCatching {
+            val mediaBgClass = Class.forName(
+                "com.oplus.systemui.plugins.shared.template.component.media.view.MediaBackGroundView",
+                false,
+                loader,
+            )
+            mediaBgClass.declaredFields.forEach { field ->
+                hookDrawableClassDraw(field.type, "PluginMultiLightDrawable")
+            }
+        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "SystemUIPlugin MediaBackGroundView hook unavailable", it) }
+    }
 
     private fun installBaseDrawableDrawHook(loader: ClassLoader?) {
         if (loader == null || !hookedBaseDrawableLoaders.add(loader)) return
@@ -470,6 +555,8 @@ class SoundbarModule : XposedModule() {
             }
             val view = Class.forName("com.oplus.systemui.volume.view.OplusVolumeDialogView", false, param.classLoader)
             if (DeviceProfile.current == DeviceProfile.ONEPLUS_15) {
+                NativeClockLiquidGlass.initClassLoader(param.classLoader)
+                NativeSystemUiGlass.onPluginClassLoaderDiscovered = ::installSystemUiPluginHooks
                 installAccessoryHostsHook(view)
                 val platform = Class.forName("com.oplusos.systemui.common.blurability.platformblur.PlatformBlurDrawable", false, param.classLoader)
                 hook(platform.getDeclaredMethod("draw", android.graphics.Canvas::class.java)).intercept { chain ->
@@ -677,6 +764,50 @@ class SoundbarModule : XposedModule() {
                     ModuleDebugLog.i("GlassSoundbar", "Lockscreen capsule StrokeView hide hook installed")
                 }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Lockscreen capsule StrokeView hook unavailable", it) }
                 runCatching {
+                    val immersiveBgClass = Class.forName(
+                        "com.oplus.systemui.notification.lockscreen.immersive.OplusImmersiveBgContainer",
+                        false,
+                        param.classLoader,
+                    )
+                    immersiveBgClass.declaredMethods.filter {
+                        it.name == "showView" && it.parameterCount >= 1 &&
+                            android.view.View::class.java.isAssignableFrom(it.parameterTypes[0])
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val targetView = chain.getArg(0) as? android.view.View
+                            if (targetView != null) {
+                                discoverPluginClassLoaderInSubtree(targetView)
+                            }
+                            chain.proceed()
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "OplusImmersiveBgContainer plugin discovery hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "OplusImmersiveBgContainer hook unavailable", it) }
+                runCatching {
+                    val customRowClass = Class.forName(
+                        "com.oplus.systemui.statusbar.notification.customcard.OplusCustomRow",
+                        false,
+                        param.classLoader,
+                    )
+                    customRowClass.declaredMethods.filter {
+                        (it.name == "setNewSeedlingView" && it.parameterCount == 1 &&
+                            android.view.View::class.java.isAssignableFrom(it.parameterTypes[0])) ||
+                            (it.name == "onAttachedToWindow" && it.parameterCount == 0)
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            if (method.name == "setNewSeedlingView") {
+                                (chain.getArg(0) as? android.view.View)?.let { discoverPluginClassLoaderInSubtree(it) }
+                                chain.proceed()
+                            } else {
+                                val result = chain.proceed()
+                                (chain.thisObject as? android.view.View)?.let { discoverPluginClassLoaderInSubtree(it) }
+                                result
+                            }
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "OplusCustomRow plugin discovery hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "OplusCustomRow plugin discovery hook unavailable", it) }
+                runCatching {
                     val bottomAreaBinder = Class.forName(
                         "com.oplus.systemui.keyguard.ui.binder.OplusKeyguardBottomAreaViewBinder",
                         false,
@@ -713,6 +844,30 @@ class SoundbarModule : XposedModule() {
                     }
                     ModuleDebugLog.i("GlassSoundbar", "KeyguardClockBase plugin BaseDrawable hook bridge installed")
                 }.onFailure { ModuleDebugLog.w("GlassSoundbar", "KeyguardClockBase plugin hook bridge unavailable", it) }
+                runCatching {
+                    val styleClockClass = Class.forName(
+                        "com.oplus.systemui.keyguard.view.CustomOplusKeyguardStyleClock",
+                        false,
+                        param.classLoader,
+                    )
+                    styleClockClass.declaredMethods.filter {
+                        (it.name == "onAttachedToWindow" && it.parameterCount == 0) ||
+                            (it.name == "setAlpha" && it.parameterCount == 1) ||
+                            (it.name == "setInnerAlpha" && it.parameterCount == 1)
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val result = chain.proceed()
+                            if (hookedClockLoaders.isEmpty()) {
+                                val clockRoot = chain.thisObject as? android.view.View
+                                if (clockRoot != null && !discoverClockPluginInSubtree(clockRoot) && method.name == "onAttachedToWindow") {
+                                    watchClockPluginAddition(clockRoot)
+                                }
+                            }
+                            result
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "CustomOplusKeyguardStyleClock plugin discovery hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "CustomOplusKeyguardStyleClock hook unavailable", it) }
                 runCatching {
                     val strokeClass = Class.forName(
                         "com.oplus.systemui.qs.base.widget.LightStyleStrokeDrawable",
@@ -755,6 +910,67 @@ class SoundbarModule : XposedModule() {
                     }
                     ModuleDebugLog.i("GlassSoundbar", "NotificationSpotLightDelegate hide hook installed")
                 }.onFailure { ModuleDebugLog.w("GlassSoundbar", "NotificationSpotLightDelegate hook unavailable", it) }
+                runCatching {
+                    val shadowEdgeClass = Class.forName(
+                        "com.coui.appcompat.shadowedge.COUIShadowEdgeDrawable",
+                        false,
+                        param.classLoader,
+                    )
+                    shadowEdgeClass.declaredMethods.filter {
+                        it.name == "draw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val drawable = chain.thisObject as? android.graphics.drawable.Drawable
+                            val host = drawable?.callback as? android.view.View
+                            val isVolume = host != null && host.javaClass.name.startsWith("com.oplus.systemui.volume.")
+                            if (!isVolume && NativeSystemUiGlass.shouldHideNotificationStroke(host?.context)) {
+                                null
+                            } else {
+                                chain.proceed()
+                            }
+                        }
+                    }
+                    val shadowEdgeUtilsClass = Class.forName(
+                        "com.oplus.systemui.notification.material.NotificationMaterialShadowEdgeUtils",
+                        false,
+                        param.classLoader,
+                    )
+                    shadowEdgeUtilsClass.declaredMethods.filter {
+                        it.name == "isShadowEdgeEnabled" && it.parameterCount == 1 &&
+                            it.returnType == Boolean::class.javaPrimitiveType
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val ctx = chain.getArg(0) as? Context
+                            if (NativeSystemUiGlass.shouldHideNotificationStroke(ctx)) false else chain.proceed()
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "COUIShadowEdgeDrawable hide hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "COUIShadowEdgeDrawable hook unavailable", it) }
+                runCatching {
+                    val couiSpotLightClass = Class.forName(
+                        "com.coui.appcompat.spotlight.COUISpotLightEffectDrawable",
+                        false,
+                        param.classLoader,
+                    )
+                    couiSpotLightClass.declaredMethods.filter {
+                        it.name == "draw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val drawable = chain.thisObject as? android.graphics.drawable.Drawable
+                            val host = drawable?.callback as? android.view.View
+                            val isVolume = host != null && host.javaClass.name.startsWith("com.oplus.systemui.volume.")
+                            if (!isVolume &&
+                                (NativeSystemUiGlass.shouldHideNotificationStroke(host?.context) ||
+                                    NativeSystemUiGlass.shouldHideControlCenterStroke(host?.context))
+                            ) {
+                                null
+                            } else {
+                                chain.proceed()
+                            }
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "COUISpotLightEffectDrawable hide hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "COUISpotLightEffectDrawable hook unavailable", it) }
                 runCatching {
                     val notifParamsClass = Class.forName(
                         "com.oplus.systemui.notification.blur.NotificationPlatFormBlurParamsManager",
@@ -1025,6 +1241,68 @@ class SoundbarModule : XposedModule() {
             }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Watch panel expand completion hook unavailable", it) }
             hookLog(Log.INFO, "GlassSoundbar", "Native-only volume hooks installed; no overlay or simulated controls")
         } catch (t: Throwable) { hookLog(Log.ERROR, "GlassSoundbar", "Stock panel retained", t) }
+    }
+
+    private fun watchClockPluginAddition(clockRoot: android.view.View) {
+        val vto = clockRoot.viewTreeObserver
+        if (!vto.isAlive) return
+        val listener = object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                if (hookedClockLoaders.isNotEmpty() || discoverClockPluginInSubtree(clockRoot)) {
+                    runCatching {
+                        val currentVto = clockRoot.viewTreeObserver
+                        if (currentVto.isAlive) currentVto.removeOnGlobalLayoutListener(this)
+                    }
+                    invalidateClockSubtree(clockRoot)
+                }
+            }
+        }
+        vto.addOnGlobalLayoutListener(listener)
+    }
+
+    private fun invalidateClockSubtree(view: android.view.View, depth: Int = 0) {
+        if (depth > 10) return
+        if (view.javaClass.name == "com.oplus.keyguard.clock.digital.widget.MyCustomizedTextView") {
+            view.invalidate()
+            return
+        }
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) {
+                invalidateClockSubtree(view.getChildAt(i), depth + 1)
+            }
+        }
+    }
+
+    private fun discoverClockPluginInSubtree(view: android.view.View, depth: Int = 0): Boolean {
+        if (depth > 10) return false
+        if (view.javaClass.name.startsWith("com.oplus.keyguard.clock.digital.")) {
+            installClockPluginHooks(view.javaClass.classLoader)
+            return true
+        }
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) {
+                if (discoverClockPluginInSubtree(view.getChildAt(i), depth + 1)) return true
+            }
+        }
+        return false
+    }
+
+    private fun discoverPluginClassLoaderInSubtree(view: android.view.View, depth: Int = 0) {
+        if (depth > 8) return
+        val name = view.javaClass.name
+        if (name.startsWith("com.oplus.systemui.plugins.")) {
+            installSystemUiPluginHooks(view.javaClass.classLoader)
+            if (name == "com.oplus.systemui.plugins.shared.template.page.view.PageBackgroundView" &&
+                NativeSystemUiGlass.shouldHideNotificationStroke(view.context)
+            ) {
+                runCatching { Reflect.call(view, "setMultiLightParams", emptyList<Any>()) }
+            }
+        }
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) {
+                discoverPluginClassLoaderInSubtree(view.getChildAt(i), depth + 1)
+            }
+        }
     }
 
     private fun attachSeekBarsInSubtree(view: android.view.View, settings: PanelSettings) {
