@@ -59,6 +59,30 @@ internal data class Ios27GlassSpec(
 /** Pure parameters and iOS 26 / iOS 27 optical profiles for SystemUI Liquid Glass surfaces. */
 internal object LiquidGlassParams {
     const val BLUR_RADIUS = 38
+    const val UNIFIED_SYSTEM_UI_RADIUS_DP = 28f
+
+    /**
+     * Unifies visual corner curvature across Control Center and Notification modules of
+     * different sizes by applying a single absolute dp radius clamped to half the short edge,
+     * while preserving circular 1x1 tiles / small round buttons and native slider tracks.
+     */
+    fun unifiedSystemUiCornerRadius(
+        role: LiquidGlassSurfaceRole,
+        width: Float,
+        height: Float,
+        density: Float,
+    ): Float? {
+        if (role == LiquidGlassSurfaceRole.SLIDER_TRACK || role == LiquidGlassSurfaceRole.SLIDER_PROGRESS) {
+            return null
+        }
+        val safeDensity = density.coerceAtLeast(1f)
+        val shortEdge = min(width, height)
+        if (shortEdge <= 0f) return null
+        val capsule = shortEdge * 0.5f
+        val isCircularButton = abs(width - height) <= 6f * safeDensity && shortEdge <= 84f * safeDensity
+        if (isCircularButton) return capsule
+        return min(UNIFIED_SYSTEM_UI_RADIUS_DP * safeDensity, capsule)
+    }
 
     private val ios26Panel = LiquidGlassProfile(
         blurRadius = 28,

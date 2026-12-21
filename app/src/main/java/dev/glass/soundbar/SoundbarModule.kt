@@ -9,6 +9,39 @@ import io.github.libxposed.api.XposedModuleInterface
 
 /** The ROM owns the dialog, materials, rows, gestures and audio policy. */
 class SoundbarModule : XposedModule() {
+    private val hookedBaseDrawableLoaders = java.util.Collections.synchronizedSet(
+        java.util.Collections.newSetFromMap(java.util.WeakHashMap<ClassLoader, Boolean>())
+    )
+
+    private fun installBaseDrawableDrawHook(loader: ClassLoader?) {
+        if (loader == null || !hookedBaseDrawableLoaders.add(loader)) return
+        runCatching {
+            val baseDrawableClass = Class.forName(
+                "com.oplus.posteffect.drawable.BaseDrawable",
+                false,
+                loader,
+            )
+            baseDrawableClass.declaredMethods.filter {
+                it.name == "draw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
+            }.forEach { method ->
+                hook(method).intercept { chain ->
+                    val drawable = chain.thisObject as? android.graphics.drawable.Drawable
+                    val canvas = chain.getArg(0) as? android.graphics.Canvas
+                    val handled = if (drawable != null && canvas != null) {
+                        runCatching {
+                            NativeSystemUiGlass.drawDirectBlur(drawable, canvas) { target ->
+                                if (target === canvas) chain.proceed() else chain.proceed(arrayOf(target))
+                            }
+                        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Direct blur liquid glass draw failed", it) }
+                            .getOrDefault(false)
+                    } else false
+                    if (!handled) chain.proceed()
+                }
+            }
+            ModuleDebugLog.i("GlassSoundbar", "BaseDrawable direct blur hook installed for loader=$loader")
+        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "BaseDrawable direct blur hook unavailable for loader=$loader", it) }
+    }
+
     private fun hookLog(priority: Int, tag: String, message: String, error: Throwable? = null) {
         if (ModuleDebugLog.accepts(priority)) log(priority, tag, message, error)
     }
@@ -560,6 +593,127 @@ class SoundbarModule : XposedModule() {
                     ModuleDebugLog.i("GlassSoundbar", "ScrimView backdrop capture hook installed")
                 }.onFailure { ModuleDebugLog.w("GlassSoundbar", "ScrimView backdrop capture hook unavailable", it) }
                 runCatching {
+                    val baseDrawableClass = Class.forName(
+                        "com.oplus.posteffect.drawable.BaseDrawable",
+                        false,
+                        param.classLoader,
+                    )
+                    baseDrawableClass.declaredMethods.filter {
+                        it.name == "access\$updatePosition" &&
+                            it.parameterCount == 3 &&
+                            it.parameterTypes[0] == baseDrawableClass &&
+                            it.parameterTypes[1] == android.graphics.Rect::class.java &&
+                            it.parameterTypes[2] == Long::class.javaPrimitiveType
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val drawable = chain.getArg(0)
+                            val rect = chain.getArg(1) as? android.graphics.Rect
+                            if (drawable != null && rect != null) {
+                                NativeSystemUiGlass.sanitizeScrimBlurPosition(drawable, rect)
+                            }
+                            chain.proceed()
+                        }
+                    }
+                    installBaseDrawableDrawHook(param.classLoader)
+                    ModuleDebugLog.i("GlassSoundbar", "BaseDrawable scrim position guard & direct blur hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "BaseDrawable hooks unavailable", it) }
+                runCatching {
+                    val pinHolderClass = Class.forName(
+                        "com.coui.appcompat.passworddial.material.PasswordDialKeyBlurHolder",
+                        false,
+                        param.classLoader,
+                    )
+                    pinHolderClass.declaredMethods.filter {
+                        it.name == "applyAllParams" && it.parameterCount == 2
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val result = chain.proceed()
+                            val blurDrawable = chain.getArg(0) as? android.graphics.drawable.Drawable
+                            if (blurDrawable != null) {
+                                runCatching { NativeSystemUiGlass.syncPasswordDialKey(chain.thisObject!!, blurDrawable) }
+                                    .onFailure { ModuleDebugLog.w("GlassSoundbar", "Lockscreen PIN key liquid glass failed", it) }
+                            }
+                            result
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "Lockscreen PIN keypad liquid glass hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Lockscreen PIN keypad hook unavailable", it) }
+                runCatching {
+                    val capsuleHelperClass = Class.forName(
+                        "com.oplus.systemui.notification.lockscreen.capsule.CapsuleBackgroundHelper",
+                        false,
+                        param.classLoader,
+                    )
+                    capsuleHelperClass.declaredMethods.filter {
+                        it.name == "drawCapsuleBg" && it.parameterCount == 2 &&
+                            it.parameterTypes[0] == android.view.View::class.java &&
+                            it.parameterTypes[1] == android.graphics.Canvas::class.java
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val host = chain.getArg(0) as? android.view.View
+                            if (host != null) {
+                                runCatching { NativeSystemUiGlass.prepareLockscreenCapsule(chain.thisObject!!, host) }
+                                    .onFailure { ModuleDebugLog.w("GlassSoundbar", "Lockscreen capsule liquid glass failed", it) }
+                            }
+                            chain.proceed()
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "Lockscreen capsule liquid glass hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Lockscreen capsule hook unavailable", it) }
+                runCatching {
+                    val capsuleStrokeViewClass = Class.forName(
+                        "com.oplus.systemui.notification.lockscreen.capsule.stroke.StrokeView",
+                        false,
+                        param.classLoader,
+                    )
+                    capsuleStrokeViewClass.declaredMethods.filter {
+                        it.name == "onDraw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val view = chain.thisObject as? android.view.View
+                            if (NativeSystemUiGlass.shouldHideNotificationStroke(view?.context)) null else chain.proceed()
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "Lockscreen capsule StrokeView hide hook installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Lockscreen capsule StrokeView hook unavailable", it) }
+                runCatching {
+                    val bottomAreaBinder = Class.forName(
+                        "com.oplus.systemui.keyguard.ui.binder.OplusKeyguardBottomAreaViewBinder",
+                        false,
+                        param.classLoader,
+                    )
+                    bottomAreaBinder.declaredMethods.filter {
+                        it.name == "access\$updateButton" && it.parameterCount >= 3 &&
+                            android.widget.ImageView::class.java.isAssignableFrom(it.parameterTypes[2])
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val button = chain.getArg(2) as? android.view.View
+                            if (button != null) {
+                                installBaseDrawableDrawHook(button.javaClass.classLoader)
+                            }
+                            chain.proceed()
+                        }
+                    }
+                    bottomAreaBinder.declaredMethods.filter {
+                        it.name == "bind" && it.parameterCount >= 5
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val result = chain.proceed()
+                            val styleController = chain.getArg(4)
+                            if (styleController != null) {
+                                runCatching {
+                                    (Reflect.call(styleController, "getStartButton") as? android.view.View)
+                                        ?.let { installBaseDrawableDrawHook(it.javaClass.classLoader) }
+                                    (Reflect.call(styleController, "getEndButton") as? android.view.View)
+                                        ?.let { installBaseDrawableDrawHook(it.javaClass.classLoader) }
+                                }
+                            }
+                            result
+                        }
+                    }
+                    ModuleDebugLog.i("GlassSoundbar", "KeyguardClockBase plugin BaseDrawable hook bridge installed")
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "KeyguardClockBase plugin hook bridge unavailable", it) }
+                runCatching {
                     val strokeClass = Class.forName(
                         "com.oplus.systemui.qs.base.widget.LightStyleStrokeDrawable",
                         false,
@@ -611,10 +765,18 @@ class SoundbarModule : XposedModule() {
                         it.name == "getGradientStrokeLineParams" ||
                             it.name == "getInnerShadowParams" ||
                             it.name == "getKeyguardStackingGradientStrokeLineParams" ||
-                            it.name == "getKeyguardStackingInnerShadowParams"
+                            it.name == "getKeyguardStackingInnerShadowParams" ||
+                            it.name == "applyAodProgressToCapsule" ||
+                            it.name == "applyAodProgressToNotificationBlurParams" ||
+                            it.name == "updateGradientStrokeLineParamsForNotificationSize" ||
+                            it.name == "updateInnerShadowParamsForNotificationSize"
                     }.forEach { method ->
                         hook(method).intercept { chain ->
-                            if (NativeSystemUiGlass.shouldHideNotificationStroke(null)) null else chain.proceed()
+                            if (NativeSystemUiGlass.shouldHideNotificationStroke(null)) {
+                                if (method.returnType == Boolean::class.javaPrimitiveType) false else null
+                            } else {
+                                chain.proceed()
+                            }
                         }
                     }
                     ModuleDebugLog.i("GlassSoundbar", "NotificationPlatFormBlurParamsManager stroke hide hook installed")

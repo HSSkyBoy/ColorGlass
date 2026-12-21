@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.graphics.RenderNode
 import android.graphics.drawable.Drawable
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import java.lang.ref.WeakReference
 import java.util.IdentityHashMap
@@ -25,6 +26,7 @@ internal object NativeSystemUiGlass {
         NONE,
         CONTROL_CENTER,
         NOTIFICATION_CONTROL,
+        LOCKSCREEN_CAPSULE,
         SCRIM_BACKDROP,
     }
 
@@ -41,7 +43,6 @@ internal object NativeSystemUiGlass {
     private class NotificationEntry(
         val host: WeakReference<View>,
         val proxy: Any,
-        var radiusPx: Float,
         var lastSettings: PanelSettings? = null,
         var lastScrimBlur: Int = -1,
     )
@@ -64,10 +65,18 @@ internal object NativeSystemUiGlass {
         var stripped: Boolean = false,
     )
 
+    private class AffordanceBlurEntry(
+        val host: WeakReference<View>?,
+        var lastSettings: PanelSettings? = null,
+    )
+
     private val autoBlurCache = WeakHashMap<Drawable, AutoBlurEntry>()
     private val notificationMap = WeakHashMap<Drawable, NotificationEntry>()
     private val platformControlCache = WeakHashMap<Drawable, AutoBlurEntry>()
+    private val lockscreenCapsuleCache = WeakHashMap<Drawable, AutoBlurEntry>()
     private val capsuleEarMap = WeakHashMap<Drawable, CapsuleEarState>()
+    private val affordanceBlurCache = WeakHashMap<Drawable, AffordanceBlurEntry>()
+    @Volatile private var appContextRef: WeakReference<Context>? = null
     // BlurConfig is a mutable data class: always key by identity.
     private val scrimStates = IdentityHashMap<Any, ScrimState>()
     private val drawingNotification = ThreadLocal<Boolean>()
@@ -79,6 +88,10 @@ internal object NativeSystemUiGlass {
         setUseCompositingLayer(true, null)
     }
     private var scrimBehindViewRef: WeakReference<View>? = null
+    @Volatile private var scrimBaseDrawableRef: WeakReference<Any>? = null
+    private var lastScrimDrawableRef: WeakReference<Drawable>? = null
+    private val scrimSurfaceLoc = IntArray(2)
+    @Volatile private var scrimSurfaceRect: Rect? = null
     private val hostToGlobal = Matrix()
     private val globalToHost = Matrix()
     private val scrimToGlobal = Matrix()
@@ -143,36 +156,34 @@ internal object NativeSystemUiGlass {
     }
 
     @Volatile
-    var currentScrimOverlayArgb: Int = 0
-        private set
-
-    @Volatile
     var currentScrimBlurRadius: Int = 0
         private set
 
     @Volatile
     private var mediaCoverColorArgb: Int = 0
 
-    @Volatile
-    private var controlCenterCardRadiusPx: Float = 0f
-
-    fun recordControlCenterPanelRadius(radiusPx: Float) {
-        if (radiusPx > 0f) controlCenterCardRadiusPx = radiusPx
+    private fun resolveContext(context: Context?): Context? {
+        if (context != null) return context
+        scrimBehindViewRef?.get()?.context?.let { return it }
+        appContextRef?.get()?.let { return it }
+        return runCatching {
+            val activityThread = Class.forName("android.app.ActivityThread")
+            (activityThread.getDeclaredMethod("currentApplication").invoke(null) as? Context)?.also {
+                appContextRef = WeakReference(it)
+            }
+        }.getOrNull()
     }
 
-    fun alignedNotificationRadiusPx(density: Float): Float =
-        controlCenterCardRadiusPx.takeIf { it > 0f } ?: (28f * density)
-
     fun shouldHideControlCenterStroke(context: Context?): Boolean {
-        val ctx = context ?: return false
+        val ctx = resolveContext(context) ?: return false
         val settings = PanelSettings.read(ctx)
         return settings.enabled && settings.controlCenterLiquidGlass
     }
 
     fun shouldHideNotificationStroke(context: Context?): Boolean {
-        val ctx = context ?: scrimBehindViewRef?.get()?.context ?: return false
+        val ctx = resolveContext(context) ?: return false
         val settings = PanelSettings.read(ctx)
-        return settings.enabled && settings.notificationLiquidGlass
+        return settings.enabled && (settings.notificationLiquidGlass || settings.lockscreenLiquidGlass)
     }
 
     fun onMediaCoverColor(color: Int) {
@@ -300,10 +311,29 @@ internal object NativeSystemUiGlass {
             scrimBackdropReady = false
             return false
         }
-        val drawableAlpha = runCatching { (Reflect.field(view, "mDrawable") as? Drawable)?.alpha ?: 0 }.getOrDefault(0)
+        val scrimDrawable = runCatching { Reflect.field(view, "mDrawable") as? Drawable }.getOrNull()
+        val drawableAlpha = scrimDrawable?.alpha ?: 0
         if (drawableAlpha <= 0) {
             scrimBackdropReady = false
             return false
+        }
+        view.getLocationInSurface(scrimSurfaceLoc)
+        val surfLeft = scrimSurfaceLoc[0]
+        val surfTop = scrimSurfaceLoc[1]
+        val surfRight = surfLeft + view.width
+        val surfBottom = surfTop + view.height
+        val prevSurf = scrimSurfaceRect
+        if (prevSurf == null ||
+            prevSurf.left != surfLeft || prevSurf.top != surfTop ||
+            prevSurf.right != surfRight || prevSurf.bottom != surfBottom
+        ) {
+            scrimSurfaceRect = Rect(surfLeft, surfTop, surfRight, surfBottom)
+        }
+        if (scrimDrawable != null && (lastScrimDrawableRef?.get() !== scrimDrawable || scrimBaseDrawableRef?.get() == null)) {
+            resolveScrimBaseDrawable(view, scrimDrawable)?.let { baseDrawable ->
+                scrimBaseDrawableRef = WeakReference(baseDrawable)
+                lastScrimDrawableRef = WeakReference(scrimDrawable)
+            }
         }
         scrimBackdropNode.setPosition(0, 0, view.width, view.height)
         val rec = scrimBackdropNode.beginRecording(view.width, view.height)
@@ -313,10 +343,60 @@ internal object NativeSystemUiGlass {
             scrimBackdropNode.endRecording()
         }
         scrimBackdropReady = scrimBackdropNode.hasDisplayList()
-        // Always let ScrimView draw directly onto its own window canvas so ColorOS
-        // secondary-window animations and mirrorScale never shrink/snap back through
-        // the offscreen compositing layer.
         return false
+    }
+
+    /**
+     * Prevents replaying [scrimBackdropNode] inside scaled/transformed Liquid Glass views
+     * (such as Control Center secondary dialogs animating from 0.45x -> 1.0x) from overwriting
+     * ScrimView's BaseDrawable.curPosition with the glass view's transformed rect.
+     *
+     * BaseDrawable computes bitmapMatrix.postScale(boundsW / curPosW, boundsH / curPosH), so
+     * a 2.22x curPosition from an inverse-scaled dialog shrinks the full-screen background to
+     * 0.45x with MIRRORED_REPEAT tiling and snaps it back when the animation ends.
+     */
+    fun sanitizeScrimBlurPosition(baseDrawable: Any, rect: Rect) {
+        if (baseDrawable !== scrimBaseDrawableRef?.get()) return
+        // Allow positionLost (empty / LOST_POSITION_RECT) to pass through cleanly so
+        // ContinuousBlurDrawable unregisters when the shade closes.
+        if (rect.width() <= 0 || rect.height() <= 0) return
+        val expected = scrimSurfaceRect ?: return
+        if (expected.width() <= 0 || expected.height() <= 0) return
+        if (rect.left != expected.left || rect.top != expected.top ||
+            rect.right != expected.right || rect.bottom != expected.bottom
+        ) {
+            rect.set(expected)
+        }
+    }
+
+    private fun resolveScrimBaseDrawable(scrimView: View, scrimDrawable: Drawable): Any? {
+        unwrapPostEffectBaseDrawable(scrimDrawable)?.let { return it }
+        val ext = runCatching { Reflect.call(scrimView, "getExt") }.getOrNull() ?: return null
+        val proxy = runCatching { Reflect.call(ext, "getViewBlurProxy") }.getOrNull() ?: return null
+        val platform = runCatching { Reflect.call(proxy, "getPlatformBlurDrawable") }.getOrNull()
+            ?: runCatching { Reflect.field(proxy, "mPlatformBlurDrawable") }.getOrNull()
+            ?: runCatching { Reflect.field(proxy, "platformBlurDrawable") }.getOrNull()
+        return platform?.let(::unwrapPostEffectBaseDrawable)
+    }
+
+    private fun unwrapPostEffectBaseDrawable(candidate: Any?, depth: Int = 0): Any? {
+        if (candidate == null || depth > 4) return null
+        var cls: Class<*>? = candidate.javaClass
+        while (cls != null) {
+            if (cls.name == "com.oplus.posteffect.drawable.BaseDrawable") return candidate
+            cls = cls.superclass
+        }
+        for (getter in arrayOf("getBlurDrawable", "getPlatformBlurDrawable")) {
+            runCatching { Reflect.call(candidate, getter) }.getOrNull()
+                ?.let { unwrapPostEffectBaseDrawable(it, depth + 1) }
+                ?.let { return it }
+        }
+        for (field in arrayOf("blurDrawable", "platformBlurDrawable", "currentDrawable")) {
+            runCatching { Reflect.field(candidate, field) }.getOrNull()
+                ?.let { unwrapPostEffectBaseDrawable(it, depth + 1) }
+                ?.let { return it }
+        }
+        return null
     }
 
     /**
@@ -347,7 +427,7 @@ internal object NativeSystemUiGlass {
     fun prepareAutoBlur(drawable: Drawable) {
         val entry = autoBlurCache.getOrPut(drawable) { classifyAutoBlur(drawable) }
         when (entry.kind) {
-            AutoBlurKind.NONE -> return
+            AutoBlurKind.NONE, AutoBlurKind.LOCKSCREEN_CAPSULE -> return
             AutoBlurKind.SCRIM_BACKDROP -> {
                 val host = entry.host?.get() ?: return
                 val proxy = entry.proxy ?: return
@@ -413,7 +493,9 @@ internal object NativeSystemUiGlass {
         val settings = PanelSettings.read(host.context)
         val enabledForEntry = settings.enabled && (
             settings.notificationLiquidGlass ||
-                (entry.role == LiquidGlassSurfaceRole.PANEL && settings.controlCenterLiquidGlass)
+                (entry.role == LiquidGlassSurfaceRole.PANEL &&
+                    (settings.controlCenterLiquidGlass ||
+                        (settings.lockscreenLiquidGlass && isCompactMediaHost(host))))
             )
         if (enabledForEntry) {
             val scrimBlur = currentScrimBlurRadius
@@ -421,9 +503,6 @@ internal object NativeSystemUiGlass {
                 NativeLiquidGlass.isAttached(drawable)) return
             val night = settings.isNight(host.context)
             val tone = if (night) settings.liquidPanelDarkTone else settings.liquidPanelTone
-            val fixedRadius = if (entry.role == LiquidGlassSurfaceRole.PANEL) {
-                alignedNotificationRadiusPx(host.resources.displayMetrics.density.coerceAtLeast(1f))
-            } else null
             if (NativeLiquidGlass.attachWithProxy(
                     host = host,
                     drawable = drawable,
@@ -433,7 +512,6 @@ internal object NativeSystemUiGlass {
                     tone = tone,
                     highlightEnabled = true,
                     tintEnabled = true,
-                    fixedRadius = fixedRadius,
                     manageConfig = true,
                     dispersion = settings.dispersion,
                     opacityScale = 1f,
@@ -472,7 +550,14 @@ internal object NativeSystemUiGlass {
         if (notificationMap.containsKey(drawable) || platformControlCache.containsKey(drawable)) return
         val isFullScreen = config != null &&
             runCatching { Reflect.field(config, "isFullScreen") as? Boolean }.getOrNull() == true
-        if (isFullScreen) return
+        if (isFullScreen) {
+            if (host === scrimBehindViewRef?.get()) {
+                unwrapPostEffectBaseDrawable(drawable)?.let { baseDrawable ->
+                    scrimBaseDrawableRef = WeakReference(baseDrawable)
+                }
+            }
+            return
+        }
         if (isCustomRowHost(host) || matchesNotificationControl(host)) {
             val role = if (isCustomRowHost(host) || isCompactMediaHost(host)) {
                 LiquidGlassSurfaceRole.PANEL
@@ -492,7 +577,7 @@ internal object NativeSystemUiGlass {
     private fun syncCapsuleEarHighlight(state: CapsuleEarState, drawable: Drawable) {
         val host = state.host.get() ?: return
         val settings = PanelSettings.read(host.context)
-        val shouldStrip = settings.enabled && settings.notificationLiquidGlass
+        val shouldStrip = settings.enabled && (settings.notificationLiquidGlass || settings.lockscreenLiquidGlass)
         if (shouldStrip) {
             runCatching {
                 var changed = false
@@ -557,7 +642,6 @@ internal object NativeSystemUiGlass {
                 }
                 state.modified = false
             }
-            currentScrimOverlayArgb = state.original.platformMix?.let(NativeLiquidGlass::extractMixArgb) ?: state.original.color
             currentScrimBlurRadius = state.original.radius
             return
         }
@@ -581,7 +665,6 @@ internal object NativeSystemUiGlass {
                 Reflect.call(config, "setBlurColor", 0)
                 Reflect.call(proxy, "applyBlurConfig")
                 NativeLiquidGlass.clearProxyPlatformShader(proxy)
-                currentScrimOverlayArgb = 0
             } else {
                 val adjustedPlatform = if (isDefaultOverlay) {
                     state.original.platformMix
@@ -609,7 +692,6 @@ internal object NativeSystemUiGlass {
                 Reflect.call(config, "setMotionBlurMixConfig", adjustedMotion)
                 Reflect.call(config, "setBlurColor", adjustedColor)
                 Reflect.call(proxy, "applyBlurConfig")
-                currentScrimOverlayArgb = adjustedPlatform?.let(NativeLiquidGlass::extractMixArgb) ?: adjustedColor
             }
             scrimView?.invalidate()
             state.modified = true
@@ -623,19 +705,14 @@ internal object NativeSystemUiGlass {
             .getOrNull() ?: return
         if (actual.javaClass.simpleName != "PlatformBlurDrawable") return
 
-        val density = bgView.resources.displayMetrics.density.coerceAtLeast(1f)
-        val radiusPx = alignedNotificationRadiusPx(density)
-
         val entry = notificationMap.getOrPut(actual) {
-            NotificationEntry(WeakReference(bgView), proxy, radiusPx)
+            NotificationEntry(WeakReference(bgView), proxy)
         }
-        val radiusChanged = entry.radiusPx != radiusPx
-        entry.radiusPx = radiusPx
 
         val settings = PanelSettings.read(bgView.context)
         if (settings.enabled && settings.notificationLiquidGlass) {
             val scrimBlur = currentScrimBlurRadius
-            if (!radiusChanged && entry.lastSettings == settings && entry.lastScrimBlur == scrimBlur &&
+            if (entry.lastSettings == settings && entry.lastScrimBlur == scrimBlur &&
                 NativeLiquidGlass.isAttached(actual)) return
             val night = settings.isNight(bgView.context)
             val tone = if (night) settings.liquidPanelDarkTone else settings.liquidPanelTone
@@ -648,7 +725,6 @@ internal object NativeSystemUiGlass {
                     tone = tone,
                     highlightEnabled = true,
                     tintEnabled = true,
-                    fixedRadius = radiusPx,
                     manageConfig = true,
                     dispersion = settings.dispersion,
                     opacityScale = 1f,
@@ -683,10 +759,14 @@ internal object NativeSystemUiGlass {
             syncCapsuleEarHighlight(earState, drawable)
             return false
         }
-        val controlEntry = platformControlCache[drawable] ?: return false
+        val controlEntry = platformControlCache[drawable] ?: lockscreenCapsuleCache[drawable] ?: return false
         val host = controlEntry.host?.get() ?: return false
         val proxy = controlEntry.proxy ?: return false
-        attachNotificationControl(host, drawable, proxy, controlEntry)
+        if (controlEntry.kind == AutoBlurKind.LOCKSCREEN_CAPSULE) {
+            attachLockscreenCapsule(host, drawable, proxy, controlEntry)
+        } else {
+            attachNotificationControl(host, drawable, proxy, controlEntry)
+        }
         if (controlEntry.lastSettings == null || !NativeLiquidGlass.isAttached(drawable)) return false
         drawingNotification.set(true)
         return try {
@@ -694,6 +774,200 @@ internal object NativeSystemUiGlass {
             NativeLiquidGlass.draw(drawable, canvas, drawOriginal)
         } finally {
             drawingNotification.set(false)
+        }
+    }
+
+    fun prepareLockscreenCapsule(helper: Any, host: View) {
+        val smoothProxy = runCatching { Reflect.field(helper, "smoothSharedViewBlurProxy") }.getOrNull()
+        val mainProxy = runCatching { Reflect.field(helper, "viewBlurProxy") }.getOrNull()
+        var proxy: Any? = smoothProxy
+        var drawable = smoothProxy?.let {
+            runCatching { Reflect.call(it, "getBlurDrawable", null) as? Drawable }.getOrNull()
+        }
+        if (drawable == null && mainProxy != null) {
+            proxy = mainProxy
+            drawable = runCatching { Reflect.call(mainProxy, "getBlurDrawable", null) as? Drawable }.getOrNull()
+        }
+        if (drawable == null || proxy == null) return
+        if (drawable.javaClass.simpleName == "PlatformBlurDrawable") {
+            val config = runCatching { Reflect.call(proxy, "getBlurConfig") }.getOrNull()
+            val entry = lockscreenCapsuleCache.getOrPut(drawable) {
+                AutoBlurEntry(
+                    AutoBlurKind.LOCKSCREEN_CAPSULE,
+                    WeakReference(host),
+                    proxy,
+                    config,
+                    LiquidGlassSurfaceRole.PANEL,
+                )
+            }
+            attachLockscreenCapsule(host, drawable, proxy, entry)
+        } else {
+            val settings = PanelSettings.read(host.context)
+            if (settings.enabled && settings.lockscreenLiquidGlass) {
+                stripDirectBlurNativeEffects(drawable, host)
+                val night = settings.isNight(host.context)
+                val tone = if (night) settings.liquidPanelDarkTone else settings.liquidPanelTone
+                NativeLiquidGlass.attachDirectBlur(
+                    host = host,
+                    drawable = drawable,
+                    role = LiquidGlassSurfaceRole.PANEL,
+                    style = settings.glassStyle,
+                    tone = tone,
+                    highlightEnabled = true,
+                    tintEnabled = true,
+                    dispersion = settings.dispersion,
+                    opacityScale = 1f,
+                    scope = LiquidGlassScope.LOCKSCREEN,
+                )
+            } else if (NativeLiquidGlass.isDirectBlurTarget(drawable)) {
+                NativeLiquidGlass.detachDrawable(drawable)
+            }
+        }
+    }
+
+    private fun attachLockscreenCapsule(host: View, drawable: Drawable, proxy: Any, entry: AutoBlurEntry) {
+        val settings = PanelSettings.read(host.context)
+        if (settings.enabled && settings.lockscreenLiquidGlass) {
+            if (entry.lastSettings == settings && NativeLiquidGlass.isAttached(drawable)) return
+            val night = settings.isNight(host.context)
+            val tone = if (night) settings.liquidPanelDarkTone else settings.liquidPanelTone
+            if (NativeLiquidGlass.attachWithProxy(
+                    host = host,
+                    drawable = drawable,
+                    proxy = proxy,
+                    role = LiquidGlassSurfaceRole.PANEL,
+                    style = settings.glassStyle,
+                    tone = tone,
+                    highlightEnabled = true,
+                    tintEnabled = true,
+                    manageConfig = true,
+                    dispersion = settings.dispersion,
+                    opacityScale = 1f,
+                    scope = LiquidGlassScope.LOCKSCREEN,
+                )) {
+                entry.lastSettings = settings
+            }
+        } else if (entry.lastSettings != null) {
+            entry.lastSettings = null
+            NativeLiquidGlass.detachDrawable(drawable)
+        }
+    }
+
+    fun syncPasswordDialKey(holder: Any, blurDrawable: Drawable) {
+        val host = runCatching { Reflect.field(holder, "host") as? View }.getOrNull() ?: return
+        val settings = PanelSettings.read(host.context)
+        if (settings.enabled && settings.lockscreenLiquidGlass) {
+            stripDirectBlurNativeEffects(blurDrawable, host)
+            val night = settings.isNight(host.context)
+            val tone = if (night) settings.liquidSliderDarkTone else settings.liquidSliderTone
+            NativeLiquidGlass.attachDirectBlur(
+                host = host,
+                drawable = blurDrawable,
+                role = LiquidGlassSurfaceRole.BUTTON,
+                style = settings.glassStyle,
+                tone = tone,
+                highlightEnabled = true,
+                tintEnabled = true,
+                dispersion = settings.dispersion,
+                opacityScale = 1f,
+                scope = LiquidGlassScope.LOCKSCREEN,
+            )
+        } else if (NativeLiquidGlass.isDirectBlurTarget(blurDrawable)) {
+            NativeLiquidGlass.detachDrawable(blurDrawable)
+        }
+    }
+
+    fun drawDirectBlur(drawable: Drawable, canvas: Canvas, drawOriginal: (Canvas) -> Unit): Boolean {
+        if (NativeLiquidGlass.isDrawing()) return false
+        if (!NativeLiquidGlass.isDirectBlurTarget(drawable)) {
+            val entry = affordanceBlurCache.getOrPut(drawable) { classifyAffordanceBlur(drawable) }
+            val host = entry.host?.get() ?: return false
+            val settings = PanelSettings.read(host.context)
+            if (settings.enabled && settings.lockscreenLiquidGlass) {
+                if (entry.lastSettings != settings || !NativeLiquidGlass.isDirectBlurTarget(drawable)) {
+                    stripDirectBlurNativeEffects(drawable, host)
+                    val night = settings.isNight(host.context)
+                    val tone = if (night) settings.liquidSliderDarkTone else settings.liquidSliderTone
+                    NativeLiquidGlass.attachDirectBlur(
+                        host = host,
+                        drawable = drawable,
+                        role = LiquidGlassSurfaceRole.BUTTON,
+                        style = settings.glassStyle,
+                        tone = tone,
+                        highlightEnabled = true,
+                        tintEnabled = true,
+                        dispersion = settings.dispersion,
+                        opacityScale = 1f,
+                        scope = LiquidGlassScope.LOCKSCREEN,
+                    )
+                    entry.lastSettings = settings
+                }
+            } else {
+                entry.lastSettings = null
+                return false
+            }
+        } else {
+            val entry = affordanceBlurCache[drawable]
+            if (entry != null) {
+                val host = entry.host?.get()
+                if (host != null) {
+                    val settings = PanelSettings.read(host.context)
+                    if (!settings.enabled || !settings.lockscreenLiquidGlass) {
+                        entry.lastSettings = null
+                        NativeLiquidGlass.detachDrawable(drawable)
+                        return false
+                    } else if (entry.lastSettings != settings) {
+                        stripDirectBlurNativeEffects(drawable, host)
+                        val night = settings.isNight(host.context)
+                        val tone = if (night) settings.liquidSliderDarkTone else settings.liquidSliderTone
+                        NativeLiquidGlass.attachDirectBlur(
+                            host = host,
+                            drawable = drawable,
+                            role = LiquidGlassSurfaceRole.BUTTON,
+                            style = settings.glassStyle,
+                            tone = tone,
+                            highlightEnabled = true,
+                            tintEnabled = true,
+                            dispersion = settings.dispersion,
+                            opacityScale = 1f,
+                            scope = LiquidGlassScope.LOCKSCREEN,
+                        )
+                        entry.lastSettings = settings
+                    }
+                }
+            }
+        }
+        return NativeLiquidGlass.draw(drawable, canvas, drawOriginal)
+    }
+
+    private fun classifyAffordanceBlur(drawable: Drawable): AffordanceBlurEntry {
+        var cb: Drawable.Callback? = drawable.callback
+        var hops = 0
+        while (cb is Drawable && hops < 4) {
+            cb = cb.callback
+            hops++
+        }
+        val host = cb as? View
+        val isAffordance = host != null && (
+            host.javaClass.name == "com.oplus.keyguard.ui.base.widget.OplusLaunchableImageView" ||
+                host.javaClass.name == "com.oplus.systemui.keyguard.view.OplusLaunchableImageView"
+            )
+        return AffordanceBlurEntry(if (isAffordance) WeakReference(host) else null)
+    }
+
+    private fun stripDirectBlurNativeEffects(blurDrawable: Drawable, host: View) {
+        runCatching { Reflect.call(blurDrawable, "setGradientStrokeLineParams", null) }
+        runCatching { Reflect.call(blurDrawable, "setOpticsParams", null) }
+        runCatching { Reflect.call(blurDrawable, "setInnerShadowParams", null) }
+        runCatching { Reflect.call(blurDrawable, "setShaderBlendParams", ArrayList<Any>()) }
+        runCatching {
+            val blurParams = Reflect.call(blurDrawable, "getBlurParams")
+            if (blurParams != null) {
+                val density = host.resources.displayMetrics.density.coerceAtLeast(1f)
+                val targetRadius = (10f * density).roundToInt().coerceIn(8, 28)
+                Reflect.call(blurParams, "setBlurRadius", targetRadius)
+                Reflect.call(blurDrawable, "setBlurParams", blurParams)
+            }
         }
     }
 
@@ -771,6 +1045,17 @@ internal object NativeSystemUiGlass {
             if (name.contains("Scrim") || excludedHostMarkers.any { name.contains(it) }) {
                 return AutoBlurEntry(AutoBlurKind.NONE, null, null, null, LiquidGlassSurfaceRole.PANEL)
             }
+            // Skip the inner circular icon switch inside 2x1 highlight tiles (WLAN / Bluetooth),
+            // while keeping Liquid Glass on the outer 2x1 pill background itself.
+            if (name.endsWith(".OplusQSIconView")) {
+                return AutoBlurEntry(AutoBlurKind.NONE, null, null, null, LiquidGlassSurfaceRole.PANEL)
+            }
+            if (depth >= 1 && name.contains("HighlightTile", ignoreCase = true)) {
+                val outerBg = runCatching { Reflect.call(current, "getBackgroundView") as? View }.getOrNull()
+                if (outerBg != null && outerBg !== host) {
+                    return AutoBlurEntry(AutoBlurKind.NONE, null, null, null, LiquidGlassSurfaceRole.PANEL)
+                }
+            }
             if (!matchedNotifControl && (notificationControlPrefixes.any { name.startsWith(it) } ||
                     name.contains("ClearAll", ignoreCase = true) ||
                     name.contains("SimpleHeader", ignoreCase = true))) {
@@ -791,14 +1076,58 @@ internal object NativeSystemUiGlass {
         }
 
         val hostName = host.javaClass.name
+        val isPanelHost = isMediaOrDialogHost(host)
         val role = when {
             hostName.contains("SeekBar", ignoreCase = true) ||
                 hostName.contains("Slider", ignoreCase = true) -> LiquidGlassSurfaceRole.SLIDER_TRACK
-            hostName.contains("Tile", ignoreCase = true) ||
+            isPanelHost -> LiquidGlassSurfaceRole.PANEL
+            hasControlCenterCallback(drawable) ||
+                hostName.contains("Tile", ignoreCase = true) ||
                 hostName.contains("Button", ignoreCase = true) -> LiquidGlassSurfaceRole.BUTTON
             else -> LiquidGlassSurfaceRole.PANEL
         }
         return AutoBlurEntry(AutoBlurKind.CONTROL_CENTER, WeakReference(host), proxy, config, role)
+    }
+
+    internal fun isSecondaryDialogHost(host: View): Boolean {
+        var cur: Any? = host
+        var depth = 0
+        while (cur is View && depth < 8) {
+            val name = cur.javaClass.name
+            if (name.contains("ViewDialog") ||
+                name.contains("QSDetail") ||
+                name.contains("QsDetail") ||
+                name.contains("DetailDialog") ||
+                name.contains("SystemUiDialog") ||
+                name.startsWith("com.oplus.systemui.viewdialog.") ||
+                name.startsWith("com.oplus.systemui.common.dialog.")
+            ) {
+                return true
+            }
+            cur = cur.parent
+            depth++
+        }
+        return false
+    }
+
+    private fun isMediaOrDialogHost(host: View): Boolean {
+        if (isSecondaryDialogHost(host)) return true
+        var cur: Any? = host
+        var depth = 0
+        while (cur is View && depth < 8) {
+            val name = cur.javaClass.name
+            if (name.contains("MediaPanel", ignoreCase = true) ||
+                name.contains("MediaViewHolder", ignoreCase = true) ||
+                name.contains("MediaCarousel", ignoreCase = true) ||
+                name.contains("MediaDetail", ignoreCase = true) ||
+                name.startsWith("com.oplus.systemui.qs.media.")
+            ) {
+                return true
+            }
+            cur = cur.parent
+            depth++
+        }
+        return false
     }
 
     private fun hasControlCenterCallback(drawable: Drawable): Boolean {

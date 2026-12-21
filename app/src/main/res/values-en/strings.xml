@@ -16,6 +16,7 @@
     <string name="section_systemui_liquid_glass">SystemUI Liquid Glass</string>
     <string name="notification_liquid_glass_title">System Notifications</string>
     <string name="control_center_liquid_glass_title">Control Center</string>
+    <string name="lockscreen_liquid_glass_title">Lock Screen</string>
     <string name="shade_overlay_tone_title">Backdrop Overlay Tone</string>
     <string name="shade_overlay_opacity_title">Backdrop Overlay Opacity</string>
     <string name="shade_blur_scale_title">Backdrop Blur Strength</string>

@@ -326,7 +326,7 @@ private fun MaterialSection(
     }
 }
 
-private enum class SystemUiGlassRow { NOTIFICATION, CONTROL_CENTER, SHADE_TONE, SHADE_OPACITY, SHADE_BLUR }
+private enum class SystemUiGlassRow { NOTIFICATION, CONTROL_CENTER, LOCKSCREEN, SHADE_TONE, SHADE_OPACITY, SHADE_BLUR }
 
 @Composable
 private fun SystemUiLiquidGlassSection(
@@ -345,6 +345,7 @@ private fun SystemUiLiquidGlassSection(
     val rows = listOf(
         SystemUiGlassRow.NOTIFICATION,
         SystemUiGlassRow.CONTROL_CENTER,
+        SystemUiGlassRow.LOCKSCREEN,
         SystemUiGlassRow.SHADE_TONE,
         SystemUiGlassRow.SHADE_OPACITY,
         SystemUiGlassRow.SHADE_BLUR,
@@ -360,6 +361,10 @@ private fun SystemUiLiquidGlassSection(
                     title = stringResource(R.string.control_center_liquid_glass_title),
                     checked = settings.controlCenterLiquidGlass,
                 ) { onChange(settings.copy(controlCenterLiquidGlass = it)) }
+                SystemUiGlassRow.LOCKSCREEN -> SettingSwitchRow(
+                    title = stringResource(R.string.lockscreen_liquid_glass_title),
+                    checked = settings.lockscreenLiquidGlass,
+                ) { onChange(settings.copy(lockscreenLiquidGlass = it)) }
                 SystemUiGlassRow.SHADE_TONE -> SettingsSlider(
                     title = stringResource(R.string.shade_overlay_tone_title),
                     value = (shadeTone + 1f) / 2f,

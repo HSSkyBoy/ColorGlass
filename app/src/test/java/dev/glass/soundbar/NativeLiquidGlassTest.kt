@@ -233,4 +233,99 @@ class NativeLiquidGlassTest {
         val nativeClear = NativePanelTone.adjustColor(0x80FFFFFF.toInt(), 0f, opacityScale = 0f)
         assertEquals(0, nativeClear ushr 24)
     }
+
+    @Test fun unifiedSystemUiCornerRadiusKeepsVisualCurvatureConsistentAcrossModuleSizes() {
+        val density = 3f
+        val expected = LiquidGlassParams.UNIFIED_SYSTEM_UI_RADIUS_DP * density
+        // 2x1 tile, 2x2 media card, secondary QS dialog, short notification, tall Fluid Cloud card
+        assertEquals(expected, LiquidGlassParams.unifiedSystemUiCornerRadius(LiquidGlassSurfaceRole.BUTTON, 480f, 204f, density)!!, 0.01f)
+        assertEquals(expected, LiquidGlassParams.unifiedSystemUiCornerRadius(LiquidGlassSurfaceRole.PANEL, 480f, 450f, density)!!, 0.01f)
+        assertEquals(expected, LiquidGlassParams.unifiedSystemUiCornerRadius(LiquidGlassSurfaceRole.PANEL, 1080f, 1260f, density)!!, 0.01f)
+        assertEquals(expected, LiquidGlassParams.unifiedSystemUiCornerRadius(LiquidGlassSurfaceRole.PANEL, 1140f, 228f, density)!!, 0.01f)
+        assertEquals(expected, LiquidGlassParams.unifiedSystemUiCornerRadius(LiquidGlassSurfaceRole.PANEL, 1140f, 480f, density)!!, 0.01f)
+
+        // 1x1 circular icon tile & small round header button stay circular
+        assertEquals(102f, LiquidGlassParams.unifiedSystemUiCornerRadius(LiquidGlassSurfaceRole.BUTTON, 204f, 204f, density)!!, 0.01f)
+        assertEquals(66f, LiquidGlassParams.unifiedSystemUiCornerRadius(LiquidGlassSurfaceRole.BUTTON, 132f, 132f, density)!!, 0.01f)
+
+        // Short pill button clamps safely to half its short edge
+        assertEquals(66f, LiquidGlassParams.unifiedSystemUiCornerRadius(LiquidGlassSurfaceRole.BUTTON, 288f, 132f, density)!!, 0.01f)
+
+        // Sliders defer to native slider corner radius to stay aligned with inner progress fill
+        assertEquals(null, LiquidGlassParams.unifiedSystemUiCornerRadius(LiquidGlassSurfaceRole.SLIDER_TRACK, 204f, 450f, density))
+        assertEquals(null, LiquidGlassParams.unifiedSystemUiCornerRadius(LiquidGlassSurfaceRole.SLIDER_PROGRESS, 204f, 450f, density))
+    }
+
+    @Test fun controlCenterActiveWhiteButtonGetsClearTintWhileInactiveAndPanelsStayTranslucent() {
+        // Exact ColorOS 17 QS active composite (#73E6E6E6 over #40CCCCCC -> ~0x96E0E0E0)
+        val activeWhite = 0x96E0E0E0.toInt()
+        val inactiveGlass = 0x33FFFFFF
+        val inactiveDark = 0x7A666666
+
+        val onButton = NativeLiquidGlass.systemUiGlassTint(
+            sampledTintArgb = activeWhite,
+            scope = LiquidGlassScope.CONTROL_CENTER,
+            role = LiquidGlassSurfaceRole.BUTTON,
+            opacityScale = 1f,
+        )
+        val offButton = NativeLiquidGlass.systemUiGlassTint(
+            sampledTintArgb = inactiveGlass,
+            scope = LiquidGlassScope.CONTROL_CENTER,
+            role = LiquidGlassSurfaceRole.BUTTON,
+            opacityScale = 1f,
+        )
+        val offDarkButton = NativeLiquidGlass.systemUiGlassTint(
+            sampledTintArgb = inactiveDark,
+            scope = LiquidGlassScope.CONTROL_CENTER,
+            role = LiquidGlassSurfaceRole.BUTTON,
+            opacityScale = 1f,
+        )
+        val sliderFill = NativeLiquidGlass.systemUiGlassTint(
+            sampledTintArgb = activeWhite,
+            scope = LiquidGlassScope.CONTROL_CENTER,
+            role = LiquidGlassSurfaceRole.SLIDER_TRACK,
+            opacityScale = 1f,
+        )
+        val sliderTrack = NativeLiquidGlass.systemUiGlassTint(
+            sampledTintArgb = inactiveDark,
+            scope = LiquidGlassScope.CONTROL_CENTER,
+            role = LiquidGlassSurfaceRole.SLIDER_TRACK,
+            opacityScale = 1f,
+        )
+        val panelWhite = NativeLiquidGlass.systemUiGlassTint(
+            sampledTintArgb = activeWhite,
+            scope = LiquidGlassScope.CONTROL_CENTER,
+            role = LiquidGlassSurfaceRole.PANEL,
+            opacityScale = 1f,
+        )
+        val notifWhite = NativeLiquidGlass.systemUiGlassTint(
+            sampledTintArgb = activeWhite,
+            scope = LiquidGlassScope.NOTIFICATION,
+            role = LiquidGlassSurfaceRole.PANEL,
+            opacityScale = 1f,
+        )
+
+        assertTrue("Active Control Center button should turn solid crisp white (was rgb=${onButton[0]}, a=${onButton[3]})", onButton[0] >= 0.97f && onButton[3] >= 0.95f)
+        assertTrue("Active Control Center slider fill should turn solid crisp white (was rgb=${sliderFill[0]}, a=${sliderFill[3]})", sliderFill[0] >= 0.97f && sliderFill[3] >= 0.95f)
+        assertTrue("Inactive Control Center slider track should stay translucent (was ${sliderTrack[3]})", sliderTrack[3] <= 0.24f)
+        assertTrue("Inactive light button should stay translucent (was ${offButton[3]})", offButton[3] <= 0.12f)
+        assertTrue("Inactive dark button should stay translucent (was ${offDarkButton[3]})", offDarkButton[3] <= 0.24f)
+        assertTrue("Control Center panels should stay lightly tinted (was ${panelWhite[3]})", panelWhite[3] <= 0.24f)
+        assertTrue("Notifications should stay lightly tinted (was ${notifWhite[3]})", notifWhite[3] <= 0.24f)
+
+        val lockIdle = NativeLiquidGlass.systemUiGlassTint(
+            sampledTintArgb = 0x24FFFFFF,
+            scope = LiquidGlassScope.LOCKSCREEN,
+            role = LiquidGlassSurfaceRole.BUTTON,
+            opacityScale = 1f,
+        )
+        val lockPressed = NativeLiquidGlass.systemUiGlassTint(
+            sampledTintArgb = 0xD9FFFFFF.toInt(),
+            scope = LiquidGlassScope.LOCKSCREEN,
+            role = LiquidGlassSurfaceRole.BUTTON,
+            opacityScale = 1f,
+        )
+        assertTrue("Idle lockscreen key should stay translucent (was ${lockIdle[3]})", lockIdle[3] <= 0.12f)
+        assertTrue("Pressed lockscreen key should brighten cleanly (was rgb=${lockPressed[0]}, a=${lockPressed[3]})", lockPressed[0] >= 0.96f && lockPressed[3] >= 0.72f)
+    }
 }

@@ -20,7 +20,7 @@ internal object PanelSettingsJson {
         "dispersion",
         "native_panel_opacity", "native_slider_opacity",
         "liquid_panel_opacity", "liquid_slider_opacity",
-        "notification_liquid_glass", "control_center_liquid_glass",
+        "notification_liquid_glass", "control_center_liquid_glass", "lockscreen_liquid_glass",
         "shade_overlay_tone", "shade_overlay_opacity", "shade_blur_scale",
     )
 
@@ -77,6 +77,7 @@ internal object PanelSettingsJson {
             "liquid_slider_opacity" to settings.liquidSliderOpacity,
             "notification_liquid_glass" to settings.notificationLiquidGlass,
             "control_center_liquid_glass" to settings.controlCenterLiquidGlass,
+            "lockscreen_liquid_glass" to settings.lockscreenLiquidGlass,
             "shade_overlay_tone" to settings.shadeOverlayTone,
             "shade_overlay_opacity" to settings.shadeOverlayOpacity,
             "shade_blur_scale" to settings.shadeBlurScale,
