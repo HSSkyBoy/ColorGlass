@@ -565,11 +565,13 @@ internal object NativeSystemUiGlass {
                             style = settings.glassStyle,
                             tone = tone,
                             highlightEnabled = true,
-                            tintEnabled = true,
+                            tintEnabled = settings.shadeGlassWhiteVeil,
                             manageConfig = true,
                             dispersion = settings.dispersion,
-                            opacityScale = 1f,
+                            opacityScale = settings.glassOpacityScale(),
+                            opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
                             scope = LiquidGlassScope.CONTROL_CENTER,
+                            radiusDp = settings.glassCornerRadiusDp,
                         )) {
                         entry.lastSettings = settings
                         entry.lastScrimBlur = scrimBlur
@@ -617,11 +619,13 @@ internal object NativeSystemUiGlass {
                     style = settings.glassStyle,
                     tone = tone,
                     highlightEnabled = true,
-                    tintEnabled = true,
+                    tintEnabled = settings.shadeGlassWhiteVeil,
                     manageConfig = true,
                     dispersion = settings.dispersion,
-                    opacityScale = 1f,
+                    opacityScale = settings.glassOpacityScale(),
+                    opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
                     scope = LiquidGlassScope.NOTIFICATION,
+                    radiusDp = settings.glassCornerRadiusDp,
                 )) {
                 entry.lastSettings = settings
                 entry.lastScrimBlur = scrimBlur
@@ -731,7 +735,7 @@ internal object NativeSystemUiGlass {
             ScrimState(captured)
         }
         val activeTone = if (settings.enabled) settings.shadeOverlayTone.coerceIn(-1f, 1f) else 0f
-        val activeOpacity = if (settings.enabled) settings.shadeOverlayOpacity.coerceIn(0f, 1f) else PanelSettings.DEFAULT_TINT_OPACITY
+        val activeOpacity = if (settings.enabled) settings.shadeBackdropOpacity.coerceIn(0f, 1f) else PanelSettings.DEFAULT_TINT_OPACITY
         val activeBlurScale = if (settings.enabled) settings.shadeBlurScale.coerceIn(0f, 1f) else PanelSettings.DEFAULT_TINT_OPACITY
         if (!force &&
             abs(state.lastTone - activeTone) <= 0.001f &&
@@ -836,11 +840,13 @@ internal object NativeSystemUiGlass {
                     style = settings.glassStyle,
                     tone = tone,
                     highlightEnabled = true,
-                    tintEnabled = true,
+                    tintEnabled = settings.shadeGlassWhiteVeil,
                     manageConfig = true,
                     dispersion = settings.dispersion,
-                    opacityScale = 1f,
+                    opacityScale = settings.glassOpacityScale(),
+                    opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
                     scope = LiquidGlassScope.NOTIFICATION,
+                    radiusDp = settings.glassCornerRadiusDp,
                 )) {
                 entry.lastSettings = settings
                 entry.lastScrimBlur = scrimBlur
@@ -926,9 +932,10 @@ internal object NativeSystemUiGlass {
                     style = settings.glassStyle,
                     tone = tone,
                     highlightEnabled = true,
-                    tintEnabled = true,
+                    tintEnabled = settings.shadeGlassWhiteVeil,
                     dispersion = settings.dispersion,
-                    opacityScale = 1f,
+                    opacityScale = settings.glassOpacityScale(),
+                    opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
                     scope = LiquidGlassScope.LOCKSCREEN,
                 )
             } else if (NativeLiquidGlass.isDirectBlurTarget(drawable)) {
@@ -951,10 +958,11 @@ internal object NativeSystemUiGlass {
                     style = settings.glassStyle,
                     tone = tone,
                     highlightEnabled = true,
-                    tintEnabled = true,
+                    tintEnabled = settings.shadeGlassWhiteVeil,
                     manageConfig = true,
                     dispersion = settings.dispersion,
-                    opacityScale = 1f,
+                    opacityScale = settings.glassOpacityScale(),
+                    opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
                     scope = LiquidGlassScope.LOCKSCREEN,
                 )) {
                 entry.lastSettings = settings
@@ -979,9 +987,10 @@ internal object NativeSystemUiGlass {
                     style = settings.glassStyle,
                     tone = tone,
                     highlightEnabled = true,
-                    tintEnabled = true,
+                    tintEnabled = settings.shadeGlassWhiteVeil,
                     dispersion = settings.dispersion,
-                    opacityScale = 1f,
+                    opacityScale = settings.glassOpacityScale(),
+                    opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
                     scope = LiquidGlassScope.LOCKSCREEN,
                 )) {
                 ensureMotionTracker(host, blurDrawable)
@@ -1014,10 +1023,12 @@ internal object NativeSystemUiGlass {
                             style = settings.glassStyle,
                             tone = tone,
                             highlightEnabled = true,
-                            tintEnabled = true,
+                            tintEnabled = settings.shadeGlassWhiteVeil,
                             dispersion = settings.dispersion,
-                            opacityScale = 1f,
+                            opacityScale = settings.glassOpacityScale(),
+                            opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
                             scope = entry.scope,
+                            radiusDp = settings.glassCornerRadiusDp,
                         )) {
                         entry.lastSettings = settings
                         if (entry.scope == LiquidGlassScope.NOTIFICATION) {
@@ -1055,10 +1066,12 @@ internal object NativeSystemUiGlass {
                             style = settings.glassStyle,
                             tone = tone,
                             highlightEnabled = true,
-                            tintEnabled = true,
+                            tintEnabled = settings.shadeGlassWhiteVeil,
                             dispersion = settings.dispersion,
-                            opacityScale = 1f,
+                            opacityScale = settings.glassOpacityScale(),
+                            opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
                             scope = entry.scope,
+                            radiusDp = settings.glassCornerRadiusDp,
                         )
                         entry.lastSettings = settings
                     }

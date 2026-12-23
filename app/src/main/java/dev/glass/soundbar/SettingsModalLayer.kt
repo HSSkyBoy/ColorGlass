@@ -6,9 +6,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import com.zeaze.tianyinwallpaper.backdrop.Backdrop
-import com.zeaze.tianyinwallpaper.backdrop.backdrops.LayerBackdrop
-import com.zeaze.tianyinwallpaper.backdrop.backdrops.rememberCanvasBackdrop
+import dev.liquidglass.backdrop.Backdrop
+import dev.liquidglass.backdrop.backdrops.LayerBackdrop
+import dev.liquidglass.backdrop.backdrops.rememberCanvasBackdrop
 import dev.liquidglass.GlassBackdropProvider
 import dev.liquidglass.GlassBottomSheet
 import dev.liquidglass.GlassSheetSpec

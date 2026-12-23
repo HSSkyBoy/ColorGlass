@@ -49,8 +49,13 @@ tasks.withType<KotlinCompile>().configureEach {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_21) }
 }
 dependencies {
-    implementation("dev.liquidglass:liquidglass-ui:2.1.7")
-    implementation("dev.liquidglass:coui-native:2.1.7")
+    implementation("dev.liquidglass:liquidglass-ui:3.0.0")
+    val couiMavenRoot = file("C:/IDE/Android/liquidglass_sketch/dist/maven/dev/liquidglass/coui-native")
+    when {
+        couiMavenRoot.resolve("3.0.0").isDirectory -> implementation("dev.liquidglass:coui-native:3.0.0")
+        couiMavenRoot.resolve("2.1.7").isDirectory -> implementation("dev.liquidglass:coui-native:2.1.7")
+        else -> implementation(files("C:/IDE/Android/liquidglass_sketch/COUI/build/outputs/aar/coui-release.aar"))
+    }
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("io.github.libxposed:service:102.0.0")

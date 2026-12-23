@@ -59,9 +59,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.zeaze.tianyinwallpaper.backdrop.backdrops.layerBackdrop
-import com.zeaze.tianyinwallpaper.backdrop.backdrops.rememberLayerBackdrop
-import com.zeaze.tianyinwallpaper.catalog.components.LiquidButtonStyle
+import dev.liquidglass.backdrop.backdrops.layerBackdrop
+import dev.liquidglass.backdrop.backdrops.rememberLayerBackdrop
 import dev.liquidglass.GlassButton
 import dev.liquidglass.coui.CouiToolbar
 import dev.liquidglass.ios27.Ios27AndroidDesignBehavior
@@ -75,11 +74,6 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
-
-private val SponsorBackButtonStyle = LiquidButtonStyle(
-    height = 44.dp, horizontalPadding = 0.dp, contentSpacing = 0.dp,
-    blurRadius = 6.dp, lensRadiusX = 30.dp, lensRadiusY = 21.dp,
-)
 
 private val TiltSpringSpec = spring<Float>(dampingRatio = 0.78f, stiffness = 380f)
 private val ScaleSpringSpec = spring<Float>(dampingRatio = 0.72f, stiffness = 360f)
@@ -168,7 +162,6 @@ internal fun SponsorPage(dark: Boolean, onBack: () -> Unit) {
                             onClick = onBack,
                             backdrop = backdrop,
                             modifier = Modifier.size(44.dp).semantics { contentDescription = "返回" },
-                            style = SponsorBackButtonStyle,
                             height = 44.dp,
                             contentPadding = PaddingValues(0.dp),
                         ) {

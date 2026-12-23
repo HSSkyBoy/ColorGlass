@@ -53,6 +53,7 @@ class SoundbarModule : XposedModule() {
         val hookedDrawClasses = HashSet<Class<*>>()
         fun hookDrawableClassDraw(drawableClass: Class<*>, label: String) {
             if (!android.graphics.drawable.Drawable::class.java.isAssignableFrom(drawableClass)) return
+            if (drawableClass.name.startsWith("android.")) return
             if (!hookedDrawClasses.add(drawableClass)) return
             drawableClass.declaredMethods.filter {
                 it.name == "draw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
@@ -96,6 +97,30 @@ class SoundbarModule : XposedModule() {
                 hookDrawableClassDraw(field.type, "PluginMultiLightDrawable")
             }
         }.onFailure { ModuleDebugLog.w("GlassSoundbar", "SystemUIPlugin MediaBackGroundView hook unavailable", it) }
+        runCatching {
+            val cardOverlayClass = Class.forName(
+                "com.oplus.systemui.plugins.seedling.card.ui.view.CardGradientOverlayView",
+                false,
+                loader,
+            )
+            cardOverlayClass.declaredFields.forEach { field ->
+                hookDrawableClassDraw(field.type, "CardGradientOverlayDrawable")
+            }
+            cardOverlayClass.declaredMethods.filter {
+                it.name == "a" && it.parameterCount == 2
+            }.forEach { method ->
+                hook(method).intercept { chain ->
+                    val view = chain.thisObject as? android.view.View
+                    if (NativeSystemUiGlass.shouldHideNotificationStroke(view?.context)) {
+                        view?.visibility = android.view.View.GONE
+                        null
+                    } else {
+                        chain.proceed()
+                    }
+                }
+            }
+            ModuleDebugLog.i("GlassSoundbar", "SystemUIPlugin CardGradientOverlayView stroke hide hook installed")
+        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "SystemUIPlugin CardGradientOverlayView hook unavailable", it) }
     }
 
     private fun installBaseDrawableDrawHook(loader: ClassLoader?) {
@@ -245,6 +270,59 @@ class SoundbarModule : XposedModule() {
                 }
                 hookLog(Log.INFO, "GlassSoundbar", "Legacy game automatic multi-volume hook installed")
             }.onFailure { hookLog(Log.INFO, "GlassSoundbar", "Legacy game multi-volume feature not present: ${it.message}") }
+            return
+        }
+        if (param.packageName == "com.android.launcher") {
+            runCatching { PanelSettings.connectRemote(getRemotePreferences("panel")) }
+                .onFailure { ModuleDebugLog.w("GlassSoundbar", "Launcher remote preferences unavailable; using provider fallback", it) }
+            runCatching {
+                val layerBlurClass = Class.forName(
+                    "com.android.launcher3.uioverrides.states.blurdrawable.LayerBlurDrawable",
+                    false,
+                    param.classLoader,
+                )
+                layerBlurClass.declaredMethods.filter {
+                    it.name == "draw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
+                }.forEach { method ->
+                    hook(method).intercept { chain ->
+                        val drawable = chain.thisObject as? android.graphics.drawable.Drawable
+                        val canvas = chain.getArg(0) as? android.graphics.Canvas
+                        val handled = if (drawable != null && canvas != null) {
+                            runCatching {
+                                NativeLauncherGlass.drawLayerBlur(drawable, canvas)
+                            }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Launcher LayerBlurDrawable draw failed", it) }
+                                .getOrDefault(false)
+                        } else false
+                        if (!handled) chain.proceed()
+                    }
+                }
+                hookLog(Log.INFO, "GlassSoundbar", "Launcher LayerBlurDrawable liquid glass hook installed")
+            }.onFailure { hookLog(Log.INFO, "GlassSoundbar", "Launcher LayerBlurDrawable hook unavailable: ${it.message}") }
+            runCatching {
+                val renderEffectClass = Class.forName(
+                    "com.android.launcher3.uioverrides.states.blurdrawable.RenderEffectDrawable",
+                    false,
+                    param.classLoader,
+                )
+                renderEffectClass.declaredMethods.filter {
+                    it.name == "draw" && it.parameterTypes.contentEquals(arrayOf(android.graphics.Canvas::class.java))
+                }.forEach { method ->
+                    hook(method).intercept { chain ->
+                        val drawable = chain.thisObject as? android.graphics.drawable.Drawable
+                        val canvas = chain.getArg(0) as? android.graphics.Canvas
+                        val handled = if (drawable != null && canvas != null) {
+                            runCatching {
+                                NativeLauncherGlass.drawRenderEffectBlur(drawable, canvas) { target ->
+                                    if (target === canvas) chain.proceed() else chain.proceed(arrayOf(target))
+                                }
+                            }.onFailure { ModuleDebugLog.w("GlassSoundbar", "Launcher RenderEffectDrawable draw failed", it) }
+                                .getOrDefault(false)
+                        } else false
+                        if (!handled) chain.proceed()
+                    }
+                }
+                hookLog(Log.INFO, "GlassSoundbar", "Launcher RenderEffectDrawable liquid glass hook installed")
+            }.onFailure { hookLog(Log.INFO, "GlassSoundbar", "Launcher RenderEffectDrawable hook unavailable: ${it.message}") }
             return
         }
         if (param.packageName != "com.android.systemui") return
@@ -806,7 +884,27 @@ class SoundbarModule : XposedModule() {
                         }
                     }
                     ModuleDebugLog.i("GlassSoundbar", "OplusCustomRow plugin discovery hook installed")
-                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "OplusCustomRow plugin discovery hook unavailable", it) }
+                    // Seedling rows call the Kotlin companion directly after drawing their children.
+                    // Skip just that light pass, including when ART inlines the static accessor.
+                    val companion = Class.forName(
+                        "com.oplus.systemui.notification.material.NotificationSpotLightDelegate\$Companion",
+                        false,
+                        param.classLoader,
+                    )
+                    companion.declaredMethods.filter {
+                        it.name == "draw" && it.parameterCount == 3 &&
+                            it.parameterTypes[0] == android.view.View::class.java &&
+                            it.parameterTypes[1] == android.graphics.Canvas::class.java &&
+                            it.returnType == Void.TYPE
+                    }.forEach { method ->
+                        hook(method).intercept { chain ->
+                            val row = chain.getArg(0) as? android.view.View
+                            if (row != null && customRowClass.isInstance(row) &&
+                                NativeSystemUiGlass.shouldHideNotificationStroke(row.context)
+                            ) null else chain.proceed()
+                        }
+                    }
+                }.onFailure { ModuleDebugLog.w("GlassSoundbar", "OplusCustomRow discovery or light hook unavailable", it) }
                 runCatching {
                     val bottomAreaBinder = Class.forName(
                         "com.oplus.systemui.keyguard.ui.binder.OplusKeyguardBottomAreaViewBinder",
@@ -1288,14 +1386,17 @@ class SoundbarModule : XposedModule() {
     }
 
     private fun discoverPluginClassLoaderInSubtree(view: android.view.View, depth: Int = 0) {
-        if (depth > 8) return
+        if (depth > 14) return
         val name = view.javaClass.name
         if (name.startsWith("com.oplus.systemui.plugins.")) {
             installSystemUiPluginHooks(view.javaClass.classLoader)
-            if (name == "com.oplus.systemui.plugins.shared.template.page.view.PageBackgroundView" &&
-                NativeSystemUiGlass.shouldHideNotificationStroke(view.context)
-            ) {
-                runCatching { Reflect.call(view, "setMultiLightParams", emptyList<Any>()) }
+            if (NativeSystemUiGlass.shouldHideNotificationStroke(view.context)) {
+                if (name == "com.oplus.systemui.plugins.shared.template.page.view.PageBackgroundView") {
+                    runCatching { Reflect.call(view, "setMultiLightParams", emptyList<Any>()) }
+                } else if (name == "com.oplus.systemui.plugins.seedling.card.ui.view.CardGradientOverlayView") {
+                    view.visibility = android.view.View.GONE
+                    view.background = null
+                }
             }
         }
         if (view is android.view.ViewGroup) {

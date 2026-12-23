@@ -4,6 +4,8 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 internal enum class LiquidGlassSurfaceRole {
     PANEL,
@@ -56,10 +58,258 @@ internal data class Ios27GlassSpec(
     val dispersion: Float = 0f,
 )
 
+/** Color response only. Lens geometry and blur are independent of the tint slider. */
+internal data class Ios27TintTierProfile(
+    val veilR: Float,
+    val veilG: Float,
+    val veilB: Float,
+    val veilAlpha: Float,
+    val saturationScale: Float,
+    val blackVeilAlpha: Float? = null,
+) {
+    // Match the shader's broad backdrop response. A dark glyph on paper should
+    // retain the paper's veil instead of triggering the black-field response.
+    fun alphaForBackdrop(luma: Float): Float {
+        val black = blackVeilAlpha ?: return veilAlpha
+        val t = (luma / 0.65f).coerceIn(0f, 1f)
+        return black + (veilAlpha - black) * t * t * (3f - 2f * t)
+    }
+}
+
+internal enum class GlassOpticalPreset(val key: String) {
+    DEFAULT("default"),
+    CUSTOM("custom"),
+    ;
+
+    companion object {
+        const val SAVED_PREFIX = "saved:"
+
+        fun fromKey(key: String?): GlassOpticalPreset =
+            entries.firstOrNull { it.key == key } ?: DEFAULT
+
+        fun normalizeKey(key: String?): String = when {
+            key == DEFAULT.key || key == CUSTOM.key -> key
+            key != null && key.startsWith(SAVED_PREFIX) && key.length > SAVED_PREFIX.length -> key
+            else -> DEFAULT.key
+        }
+
+        fun savedId(key: String?): String? =
+            if (key != null && key.startsWith(SAVED_PREFIX) && key.length > SAVED_PREFIX.length) {
+                key.removePrefix(SAVED_PREFIX)
+            } else {
+                null
+            }
+    }
+}
+
+internal data class SavedGlassPreset(
+    val id: String,
+    val name: String,
+    val params: GlassOpticalParams,
+) {
+    val presetKey: String get() = "${GlassOpticalPreset.SAVED_PREFIX}$id"
+
+    companion object {
+        private fun escape(text: String): String = buildString(text.length) {
+            text.forEach { ch ->
+                when (ch) {
+                    '%' -> append("%25")
+                    '|' -> append("%7C")
+                    '\n' -> append("%0A")
+                    '\r' -> append("%0D")
+                    else -> append(ch)
+                }
+            }
+        }
+
+        private fun unescape(text: String): String {
+            val out = StringBuilder(text.length)
+            var i = 0
+            while (i < text.length) {
+                if (text[i] == '%' && i + 2 < text.length) {
+                    val code = text.substring(i + 1, i + 3).toIntOrNull(16)
+                    if (code != null) {
+                        out.append(code.toChar())
+                        i += 3
+                        continue
+                    }
+                }
+                out.append(text[i])
+                i++
+            }
+            return out.toString()
+        }
+
+        fun encodeList(presets: List<SavedGlassPreset>): String =
+            presets.joinToString("\n") { p ->
+                "${escape(p.id)}|${escape(p.name)}|${p.params.clamped().encode()}"
+            }
+
+        fun decodeList(raw: String?): List<SavedGlassPreset> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw.split('\n').mapNotNull { line ->
+                if (line.isBlank()) return@mapNotNull null
+                val firstSep = line.indexOf('|')
+                val secondSep = if (firstSep >= 0) line.indexOf('|', firstSep + 1) else -1
+                if (firstSep <= 0 || secondSep <= firstSep + 1) return@mapNotNull null
+                val id = unescape(line.substring(0, firstSep)).trim()
+                val name = unescape(line.substring(firstSep + 1, secondSep)).trim()
+                if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
+                val params = GlassOpticalParams.decode(line.substring(secondSep + 1))
+                SavedGlassPreset(id = id, name = name, params = params)
+            }
+        }
+    }
+}
+
+/** Older presets store relative multipliers. Explicit overrides store the final slider values. */
+internal data class GlassOpticalParams(
+    val blurScale: Float = 1f,
+    val refractionScale: Float = 1f,
+    val bevelScale: Float = 1.6f,
+    val dispersionScale: Float = 0f,
+    val saturationScale: Float = 1f,
+    val tintAlphaScale: Float = 1f,
+    val rimScale: Float = 1f,
+    val rimWidthScale: Float = 1f,
+    val depthOrBrightness: Float = 1f, // iOS 26: depthEffect scale; iOS 27: brightness gain
+    val glowOrContrast: Float = 1f,    // iOS 26: bevel glow scale; iOS 27: contrast scale
+    val customBlur: Boolean = false,
+    val customTint: Boolean = false,
+) {
+    val overridesOuterTintSlider: Boolean get() = customTint
+    val blurMultiplier: Float get() = blurScale.coerceIn(0f, 2.5f)
+    val previewBlurDp: Float get() = LiquidGlassParams.previewBlurDp(blurMultiplier)
+
+    fun resetBlur() = copy(blurScale = DEFAULT.blurScale, customBlur = false)
+    fun linkedTint() = copy(tintAlphaScale = 1f, customTint = false)
+
+    // The shader otherwise adds extra opacity on high-contrast backgrounds.
+    fun adaptiveTintContrast(night: Boolean): Float =
+        if (customTint) 0f else (if (night) 0.06f else 0.12f) * glowOrContrast
+
+    fun resolveBlur(style: LiquidGlassStyle, level: Float): GlassOpticalParams {
+        if (style != LiquidGlassStyle.IOS27 || customBlur) return this
+        val linked = LiquidGlassParams.ios27BlurScale(level)
+        return if (linked == blurScale) this else copy(blurScale = linked)
+    }
+
+    // Approximate the existing platform blur with the baseline preview radius.
+    // Successive Gaussian blurs add in variance, not radius.
+    fun extraButtonBlurDp(): Float {
+        if (customBlur) return 0f
+        val target = previewBlurDp
+        val base = LiquidGlassParams.previewBlurDp(LiquidGlassParams.IOS27_BASE_BLUR)
+        return sqrt((target * target - base * base).coerceAtLeast(0f))
+    }
+
+    fun resolvedTintAlpha(baseAlpha: Float): Float =
+        (if (customTint) tintAlphaScale else baseAlpha * tintAlphaScale).coerceIn(0f, 0.95f)
+
+    fun clamped(): GlassOpticalParams = copy(
+        blurScale = blurScale.coerceIn(0f, 2.5f),
+        refractionScale = refractionScale.coerceIn(0f, 2f),
+        bevelScale = bevelScale.coerceIn(0.3f, 3f),
+        dispersionScale = dispersionScale.coerceIn(0f, 1.5f),
+        saturationScale = saturationScale.coerceIn(0.5f, 1.8f),
+        tintAlphaScale = tintAlphaScale.coerceIn(0f, if (customTint) 0.95f else 2f),
+        rimScale = rimScale.coerceIn(0f, 2f),
+        rimWidthScale = rimWidthScale.coerceIn(0.4f, 2.2f),
+        depthOrBrightness = depthOrBrightness.coerceIn(0f, 2f),
+        glowOrContrast = glowOrContrast.coerceIn(0f, 2f),
+    )
+
+    fun encode(): String = listOf(
+        "blur=$blurScale",
+        "refract=$refractionScale",
+        "bevel=$bevelScale",
+        "disp=$dispersionScale",
+        "sat=$saturationScale",
+        "tint=$tintAlphaScale",
+        "rim=$rimScale",
+        "rimW=$rimWidthScale",
+        "db=$depthOrBrightness",
+        "gc=$glowOrContrast",
+        "customBlur=${if (customBlur) 1 else 0}",
+        "customTint=${if (customTint) 1 else 0}",
+    ).joinToString(",")
+
+    companion object {
+        val DEFAULT = GlassOpticalParams()
+
+        fun decode(raw: String?): GlassOpticalParams {
+            if (raw.isNullOrBlank()) return DEFAULT
+            var blur = 1f
+            var refract = 1f
+            var bevel = 1f
+            var disp = 1f
+            var sat = 1f
+            var tint = 1f
+            var rim = 1f
+            var rimW = 1f
+            var db = 1f
+            var gc = 1f
+            var customBlur = false
+            var customTint = false
+            raw.split(',').forEach { token ->
+                val eq = token.indexOf('=')
+                if (eq <= 0) return@forEach
+                val k = token.substring(0, eq).trim()
+                val v = token.substring(eq + 1).trim().toFloatOrNull() ?: return@forEach
+                if (!v.isFinite()) return@forEach
+                when (k) {
+                    "blur" -> blur = v
+                    "refract" -> refract = v
+                    "bevel" -> bevel = v
+                    "disp" -> disp = v
+                    "sat" -> sat = v
+                    "tint" -> tint = v
+                    "rim" -> rim = v
+                    "rimW" -> rimW = v
+                    "db" -> db = v
+                    "gc" -> gc = v
+                    "customBlur" -> customBlur = v == 1f
+                    "customTint" -> customTint = v == 1f
+                }
+            }
+            return GlassOpticalParams(
+                blur, refract, bevel, disp, sat, tint, rim, rimW, db, gc, customBlur, customTint,
+            ).clamped()
+        }
+    }
+}
+
 /** Pure parameters and iOS 26 / iOS 27 optical profiles for SystemUI Liquid Glass surfaces. */
 internal object LiquidGlassParams {
     const val BLUR_RADIUS = 38
     const val UNIFIED_SYSTEM_UI_RADIUS_DP = 28f
+
+    // Circular fit to the folder outline in the 3.5x reference (~82 px).
+    private const val LAUNCHER_RADIUS_DP = 23.35f
+
+    // OplusPreviewBackground passes these drawable types to BlurBaseFactory.
+    private const val FOLDER_2X2 = 1
+    const val FOLDER_1X1 = 2
+    private const val FOLDER_1X2 = 15
+    private const val FOLDER_2X1 = 16
+
+    fun launcherRole(type: Int?, shortDp: Float): LiquidGlassSurfaceRole = when (type) {
+        FOLDER_2X2, FOLDER_1X2, FOLDER_2X1 -> LiquidGlassSurfaceRole.PANEL
+        FOLDER_1X1 -> LiquidGlassSurfaceRole.BUTTON
+        else -> if (shortDp <= 64f) LiquidGlassSurfaceRole.BUTTON else LiquidGlassSurfaceRole.PANEL
+    }
+
+    fun launcherCornerRadius(
+        width: Float,
+        height: Float,
+        density: Float,
+        nativeRadius: Float? = null,
+        radiusDp: Int = 0,
+    ): Float {
+        val dp = if (radiusDp > 0) radiusDp.toFloat() else LAUNCHER_RADIUS_DP
+        val radius = nativeRadius ?: (dp * density.coerceAtLeast(1f))
+        return radius.coerceIn(0f, min(width, height).coerceAtLeast(0f) * 0.5f)
+    }
 
     /**
      * Unifies visual corner curvature across Control Center and Notification modules of
@@ -71,6 +321,7 @@ internal object LiquidGlassParams {
         width: Float,
         height: Float,
         density: Float,
+        radiusDp: Int = 0,
     ): Float? {
         if (role == LiquidGlassSurfaceRole.SLIDER_TRACK || role == LiquidGlassSurfaceRole.SLIDER_PROGRESS) {
             return null
@@ -81,7 +332,8 @@ internal object LiquidGlassParams {
         val capsule = shortEdge * 0.5f
         val isCircularButton = abs(width - height) <= 6f * safeDensity && shortEdge <= 84f * safeDensity
         if (isCircularButton) return capsule
-        return min(UNIFIED_SYSTEM_UI_RADIUS_DP * safeDensity, capsule)
+        val dp = if (radiusDp > 0) radiusDp.toFloat() else UNIFIED_SYSTEM_UI_RADIUS_DP
+        return min(dp * safeDensity, capsule)
     }
 
     private val ios26Panel = LiquidGlassProfile(
@@ -165,6 +417,91 @@ internal object LiquidGlassParams {
         LiquidGlassSurfaceRole.SLIDER_TRACK -> ios26SliderTrack
         LiquidGlassSurfaceRole.SLIDER_PROGRESS -> ios26SliderProgress
         LiquidGlassSurfaceRole.BUTTON -> ios26Button
+    }
+
+    const val IOS27_LEFT_EDGE_DOT = 0.08f
+    const val IOS27_RIGHT_EDGE_DOT = 0.92f
+
+    fun snapIos27TintLevel(value: Float): Float = when {
+        value < 0.25f -> 0f
+        value < 0.75f -> 0.5f
+        else -> 1f
+    }
+
+    /** During drag, magnetically snaps only around the center detent (0.5) while staying continuous elsewhere. */
+    fun magneticDragIos27TintLevel(value: Float, centerSnapRadius: Float = 0.035f): Float {
+        val clamped = value.coerceIn(0f, 1f)
+        return if (abs(clamped - 0.5f) <= centerSnapRadius) 0.5f else clamped
+    }
+
+    /**
+     * On finger release, snaps all the way to 0.0 or 1.0 when released past the left/right dots,
+     * snaps to 0.5 near the center dot, and keeps any other continuous value as-is.
+     */
+    fun releaseSnapIos27TintLevel(value: Float, centerSnapRadius: Float = 0.035f): Float {
+        val clamped = value.coerceIn(0f, 1f)
+        return when {
+            clamped <= IOS27_LEFT_EDGE_DOT -> 0f
+            clamped >= IOS27_RIGHT_EDGE_DOT -> 1f
+            abs(clamped - 0.5f) <= centerSnapRadius -> 0.5f
+            else -> clamped
+        }
+    }
+
+    const val IOS27_BASE_BLUR = 0.20f
+
+    // Interpolate in the inner slider's percentage units, before conversion to dp.
+    fun ios27BlurScale(level: Float): Float {
+        val start = 0.70f
+        val t = ((level - start) / (IOS27_RIGHT_EDGE_DOT - start)).coerceIn(0f, 1f)
+        return lerp(IOS27_BASE_BLUR, 1f, t * t * (3f - 2f * t))
+    }
+
+    fun previewBlurDp(multiplier: Float): Float = when {
+        multiplier <= 0.55f -> 1.5f * multiplier / 0.55f
+        multiplier <= 1f -> lerp(1.5f, 4.5f, (multiplier - 0.55f) / 0.45f)
+        else -> lerp(4.5f, 11f, (multiplier - 1f) / 0.75f)
+    }
+
+    fun ios27TintProfile(
+        tintLevel: Float,
+        night: Boolean,
+        role: LiquidGlassSurfaceRole = LiquidGlassSurfaceRole.PANEL,
+    ): Ios27TintTierProfile {
+        val t = tintLevel.coerceIn(0f, 1f)
+        fun triLerp(v0: Float, vMid: Float, v1: Float): Float = if (t <= 0.5f) {
+            lerp(v0, vMid, t * 2f)
+        } else {
+            lerp(vMid, v1, (t - 0.5f) * 2f)
+        }
+        val isPanel = role == LiquidGlassSurfaceRole.PANEL
+        val lightButton = !night && role == LiquidGlassSurfaceRole.BUTTON
+        val veilAlpha = when {
+            // The same letter loses about 3/4 of its contrast from Clear to Balanced.
+            // These stops model fine detail over light paper, not the black-field levels.
+            lightButton -> triLerp(0.36f, 0.84f, 0.90f)
+            night && isPanel -> triLerp(0.06f, 0.20f, 0.48f)
+            night -> triLerp(0.10f, 0.28f, 0.56f)
+            isPanel -> triLerp(0.12f, 0.36f, 0.68f)
+            else -> triLerp(0.16f, 0.44f, 0.74f)
+        }
+        val veilLuma = when {
+            night -> triLerp(0.26f, 0.22f, 0.16f)
+            // Quantize the paper 211 -> 227 tint before solving for black alpha.
+            // Otherwise Compose's separate 8-bit rounding can reverse a drag step.
+            lightButton -> (211f + 16f / veilAlpha).roundToInt().coerceAtMost(255) / 255f
+            else -> triLerp(0.985f, 0.955f, 0.865f)
+        }
+        val veilB = if (lightButton) veilLuma else (veilLuma + if (night) 0.015f else 0.004f).coerceIn(0f, 1f)
+        return Ios27TintTierProfile(
+            veilR = veilLuma,
+            veilG = veilLuma,
+            veilB = veilB,
+            veilAlpha = veilAlpha,
+            saturationScale = triLerp(1.08f, 1.00f, 0.86f),
+            // Median of the unobstructed search field, with the same black backing at all stops.
+            blackVeilAlpha = if (lightButton) triLerp(94f, 122f, 164f) / (255f * veilLuma) else null,
+        )
     }
 
     /** Exact upstream GlassStyle presets (alert / regular / pill) mapped to each SystemUI role. */
@@ -270,7 +607,7 @@ internal object LiquidGlassParams {
             }
         }
         val scale = opacityScale.coerceIn(0f, 2f)
-        if ((!tintEnabled || scale <= 0.001f) && role != LiquidGlassSurfaceRole.SLIDER_PROGRESS) {
+        if (!tintEnabled && role != LiquidGlassSurfaceRole.SLIDER_PROGRESS) {
             return base.copy(tintAlpha = 0f, contrast = 0f, brightness = 1.0f)
         }
         val t = tone.coerceIn(-1f, 1f)
@@ -353,6 +690,16 @@ internal object LiquidGlassParams {
             LiquidGlassSurfaceRole.SLIDER_PROGRESS -> 0.48f
         }
         return amount * scale
+    }
+
+    fun effectiveDispersion(
+        role: LiquidGlassSurfaceRole,
+        dispersion: Float = PanelSettings.DEFAULT_DISPERSION,
+        dispersionScale: Float = 0f,
+    ): Float {
+        val amount = dispersionScale.coerceIn(0f, 1.5f)
+        val roleScale = chromaticAberration(role, 1f)
+        return (amount * roleScale).coerceIn(0f, 1.5f)
     }
 
     fun blurRadius(role: LiquidGlassSurfaceRole, style: LiquidGlassStyle): Int = when (style) {
@@ -644,8 +991,10 @@ internal const val LiquidGlassIos27Shader = """
     uniform float uBevelPx;
     uniform float uSaturation;
     uniform float uBrightness;
+    uniform float uColorContrast;
     uniform float4 uTint;
     uniform float uContrast;
+    uniform float uBlackVeilAlpha;
     uniform float4 uRim;
     uniform float uRimAdded;
     uniform float2 uHairline;
@@ -766,13 +1115,9 @@ internal const val LiquidGlassIos27Shader = """
         }
         float3 color = float3(base.rgb) / alpha;
         const float3 luma = float3(0.2126, 0.7152, 0.0722);
-        float gray = dot(color, luma);
-        float effSat = mix(1.0, uSaturation, uAmount);
-        float effBright = mix(1.0, uBrightness, uAmount);
-        color = clamp(mix(float3(gray), color, effSat) * effBright, 0.0, 1.0);
-
-        float clash = 0.0;
-        if (abs(uContrast) > 0.0001) {
+        float veil = uTint.a;
+        float darkField = 0.0;
+        if (uBlackVeilAlpha > 0.0 || abs(uContrast) > 0.0001) {
             float2 spread = halfSize * 0.6;
             half4 behind = sampleClamped(halfSize);
             behind += sampleClamped(halfSize + spread * float2(-0.3, -0.2));
@@ -783,16 +1128,29 @@ internal const val LiquidGlassIos27Shader = """
             float behindAlpha = float(behind.a);
             if (behindAlpha > 0.001) {
                 float behindLuma = dot(float3(behind.rgb) / behindAlpha, luma);
-                float rawClash = clamp((sign(uContrast) * (dot(uTint.rgb, luma) - behindLuma) - 0.3) / 0.5, 0.0, 1.0);
-                clash = rawClash * smoothstep(0.0, 0.25, behindAlpha);
+                float confidence = smoothstep(0.0, 0.25, behindAlpha);
+                if (uBlackVeilAlpha > 0.0) {
+                    darkField = (1.0 - smoothstep(0.0, 0.65, behindLuma)) * confidence;
+                    veil = mix(veil, uBlackVeilAlpha, darkField);
+                } else {
+                    float clash = clamp((sign(uContrast) * (dot(uTint.rgb, luma) - behindLuma) - 0.3) / 0.5, 0.0, 1.0);
+                    veil += (1.0 - veil) * clash * confidence * abs(uContrast);
+                }
             }
         }
 
-        float cover = clamp((uTint.a + (1.0 - uTint.a) * clash * abs(uContrast)) * uAmount, 0.0, 1.0);
+        float gray = dot(color, luma);
+        float effSat = mix(1.0, uSaturation, uAmount);
+        float effBright = mix(1.0, uBrightness, uAmount);
+        float effContrast = mix(1.0, uColorContrast, uAmount);
+        color = mix(float3(gray), color, effSat) * effBright;
+        color = clamp((color - 0.5) * effContrast + 0.5, 0.0, 1.0);
+        float cover = clamp(veil * uAmount, 0.0, 1.0);
         float3 rgb = mix(color, uTint.rgb, cover);
 
         if (uHighlight > 0.5) {
             float px = max(uDensity, 1.0);
+            float darkRim = darkField * (1.0 - clamp(uRimColor.a, 0.0, 1.0));
             float tintLuma = dot(uTint.rgb, luma);
             float3 highlightTint = mix(float3(1.0), mix(float3(1.0), uTint.rgb, 0.55), cover);
             highlightTint = mix(highlightTint, uRimColor.rgb, clamp(uRimColor.a, 0.0, 1.0));
@@ -802,14 +1160,18 @@ internal const val LiquidGlassIos27Shader = """
                 float rise4 = rise2 * rise2;
                 float rise16 = rise4 * rise4 * rise4 * rise4;
                 float facing = mix(rise2, 0.5 * rise2 * abs(normal.y) * (1.0 + rise16), uRim.w);
-                float inner = max(inset - 0.67 * px, 0.0);
+                float inner = max(inset - mix(0.67, 0.46, darkRim) * px, 0.0);
                 float band = clamp(1.0 - inner / max(uRim.y * px, 0.001), 0.0, 1.0);
+                band = mix(band, band * band, darkRim * 0.65);
                 float tail = clamp(1.0 - inner / max(4.5 * px, 0.001), 0.0, 1.0);
-                float shine = min(uRim.x * uAmount * facing * mix(band, tail, uRim.z), 1.0) * highlightAtten;
-                rgb += max(highlightTint - (1.0 - uRimAdded) * rgb, float3(0.0)) * shine;
+                // The straight highlight stays about 48/255 above black-backed glass
+                // at all three stops. Keep the lens and rim width independent of tint.
+                float shine = min(uRim.x * uAmount * facing * mix(band, tail, uRim.z), 1.0);
+                float3 reflection = max(highlightTint - (1.0 - uRimAdded) * rgb, float3(0.0)) * highlightAtten;
+                rgb += mix(reflection, float3(0.68), darkRim) * shine;
             }
 
-            float line = clamp((0.67 * px - inset) + 0.5, 0.0, 1.0) * uAmount;
+            float line = clamp((0.67 * px - inset) + 0.5, 0.0, 1.0) * uAmount * (1.0 - darkRim);
             float darken = mix(uHairline.x, uHairline.y, pow(abs(normal.x), 3.0));
             darken = max(darken, menuLineStrength(coord.x, halfSize, radius));
             if ((uHairline.x > 0.0 || uHairline.y > 0.0 ||

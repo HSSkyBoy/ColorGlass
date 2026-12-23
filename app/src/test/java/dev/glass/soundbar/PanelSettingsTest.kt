@@ -6,6 +6,61 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PanelSettingsTest {
+    @Test fun savedOpticalOverridesStayIndependentAndLegacyValuesRemainMultipliers() {
+        val old = GlassOpticalParams.decode("blur=1.25,tint=1.5")
+        assertTrue(!old.overridesOuterTintSlider)
+        assertEquals(1.25f, old.blurMultiplier, 0.0001f)
+        assertEquals(0.3f, old.resolvedTintAlpha(0.2f), 0.0001f)
+        val style = LiquidGlassStyle.IOS27
+        for (params in listOf(
+            GlassOpticalParams(customBlur = true, blurScale = 1.7f),
+            GlassOpticalParams(customTint = true, tintAlphaScale = 0f),
+        )) {
+            val saved = PanelSettings.fromValues(emptyMap<String, Any?>())
+                .withSavedOpticalPreset(style, "test", params, id = "a")
+            val copy = PanelSettingsJson.decode(PanelSettingsJson.encode(saved)).getOrThrow()
+            assertEquals(params, copy.savedOpticalPresets(style).single().params)
+            assertEquals(if (params.customBlur) params.blurScale else 0.2f, copy.effectiveOpticalParams(style).blurScale, 0.001f)
+            assertEquals(params.customTint, copy.effectiveOpticalParams(style).overridesOuterTintSlider)
+            assertFalse(copy.effectiveOpticalParams(LiquidGlassStyle.IOS26).overridesOuterTintSlider)
+            val reset = copy.withOpticalPreset(style, GlassOpticalPreset.DEFAULT)
+            assertFalse(reset.effectiveOpticalParams(style).overridesOuterTintSlider)
+        }
+    }
+
+    @Test fun movingOuterSliderRelinksManualBlurAndPreservesOtherOptics() {
+        val style = LiquidGlassStyle.IOS27
+        val manual = GlassOpticalParams(customBlur = true, blurScale = 0.2f, bevelScale = 0.85f)
+        val start = PanelSettings().withCustomOpticalParams(style, manual)
+        val right = start.withOuterTintLevel(1f)
+        assertEquals(manual.resetBlur(), right.effectiveOpticalParams(style))
+        val left = PanelSettingsJson.decode(PanelSettingsJson.encode(right)).getOrThrow().withOuterTintLevel(0.3f)
+        assertEquals(manual.copy(customBlur = false), left.effectiveOpticalParams(style))
+        val named = start.withSavedOpticalPreset(style, "test", manual, id = "a").withOuterTintLevel(1f)
+        assertEquals(manual, named.savedOpticalPresets(style).single().params)
+        assertEquals(1f, named.effectiveOpticalParams(style).blurMultiplier, 0f)
+    }
+
+    @Test fun unifiedRadiusDefaultsToAutomaticAndSurvivesBackup() {
+        assertEquals(0, PanelSettings.fromValues(emptyMap<String, Any?>()).glassCornerRadiusDp)
+        val custom = PanelSettingsJson.decode("""{"glass_corner_radius_dp":21}""").getOrThrow()
+        assertEquals(21, custom.glassCornerRadiusDp)
+        assertEquals(custom, PanelSettingsJson.decode(PanelSettingsJson.encode(custom)).getOrThrow())
+        assertEquals(0, PanelSettings.fromValues(mapOf("glass_corner_radius_dp" to -4)).glassCornerRadiusDp)
+        assertEquals(48, PanelSettings.fromValues(mapOf("glass_corner_radius_dp" to 200)).glassCornerRadiusDp)
+    }
+
+    @Test fun glassTintDoesNotDoubleTheShadeBackdropOpacity() {
+        val old = PanelSettings.fromValues(mapOf("shade_overlay_opacity" to 1f))
+        assertEquals(1f, old.shadeOverlayOpacity)
+        assertEquals(PanelSettings.DEFAULT_TINT_OPACITY, old.shadeBackdropOpacity)
+
+        val custom = old.copy(shadeBackdropOpacity = 0.25f)
+        val restored = PanelSettingsJson.decode(PanelSettingsJson.encode(custom)).getOrThrow()
+        assertEquals(1f, restored.shadeOverlayOpacity)
+        assertEquals(0.25f, restored.shadeBackdropOpacity)
+    }
+
     @Test fun savedDisabledButtonsAndHiddenLabelsSurviveSnapshotDecode() {
         val saved = PanelSettings.fromValues(mapOf("ringer_button" to false,
             "dnd_button" to false, "headset_button" to false, "hide_labels" to true, "tone" to -0.6f))
@@ -166,5 +221,73 @@ class PanelSettingsTest {
         assertTrue(PanelSettingsJson.decode("{}").isFailure)
         assertTrue(PanelSettingsJson.decode("{\"unknown_key\": true}").isFailure)
         assertTrue(PanelSettingsJson.decode("not json").isFailure)
+    }
+
+    @Test
+    fun `optical presets preserve independent ios26 and ios27 custom parameters`() {
+        val custom26 = GlassOpticalParams(
+            blurScale = 1.6f,
+            refractionScale = 1.4f,
+            bevelScale = 0.85f,
+            dispersionScale = 1.2f,
+            saturationScale = 1.25f,
+            tintAlphaScale = 0.7f,
+            rimScale = 1.5f,
+            rimWidthScale = 1.3f,
+            depthOrBrightness = 1.2f,
+            glowOrContrast = 0.9f,
+        )
+        val custom27 = GlassOpticalParams(
+            blurScale = 0.75f,
+            refractionScale = 1.25f,
+            bevelScale = 1.15f,
+            dispersionScale = 0.4f,
+            saturationScale = 1.1f,
+            tintAlphaScale = 0.68f,
+            rimScale = 0.8f,
+            rimWidthScale = 0.9f,
+            depthOrBrightness = 1.08f,
+            glowOrContrast = 1.4f,
+            customBlur = true,
+            customTint = true,
+        )
+
+        var s = PanelSettings()
+            .withCustomOpticalParams(LiquidGlassStyle.IOS26, custom26)
+            .withCustomOpticalParams(LiquidGlassStyle.IOS27, custom27)
+
+        assertEquals(GlassOpticalPreset.CUSTOM, s.opticalPreset(LiquidGlassStyle.IOS26))
+        assertEquals(GlassOpticalPreset.CUSTOM, s.opticalPreset(LiquidGlassStyle.IOS27))
+        assertEquals(custom26.clamped(), s.effectiveOpticalParams(LiquidGlassStyle.IOS26))
+        assertEquals(custom27.clamped(), s.effectiveOpticalParams(LiquidGlassStyle.IOS27))
+
+        // Saving a named preset for iOS 27 selects it without overwriting custom params or affecting iOS 26.
+        val namedParams = custom27.copy(blurScale = 0.2f, dispersionScale = 0.8f)
+        s = s.withSavedOpticalPreset(LiquidGlassStyle.IOS27, "通透|定制", namedParams, id = "p1")
+        assertEquals("saved:p1", s.activeOpticalPresetKey(LiquidGlassStyle.IOS27))
+        assertEquals(namedParams.clamped(), s.effectiveOpticalParams(LiquidGlassStyle.IOS27))
+        assertEquals("通透|定制", s.activeOpticalPresetLabel(LiquidGlassStyle.IOS27, "默认", "自定义"))
+        assertEquals(custom27.clamped(), s.savedCustomOpticalParams(LiquidGlassStyle.IOS27))
+        assertEquals(GlassOpticalPreset.CUSTOM, s.opticalPreset(LiquidGlassStyle.IOS26))
+        assertEquals(custom26.clamped(), s.effectiveOpticalParams(LiquidGlassStyle.IOS26))
+
+        // Switching iOS 27 back to CUSTOM restores the saved custom parameters.
+        s = s.withOpticalPreset(LiquidGlassStyle.IOS27, GlassOpticalPreset.CUSTOM)
+        assertEquals(custom27.clamped(), s.effectiveOpticalParams(LiquidGlassStyle.IOS27))
+
+        // JSON backup/restore round-trips all optical fields including user-saved presets.
+        val roundTripped = PanelSettingsJson.decode(PanelSettingsJson.encode(s)).getOrThrow()
+        assertEquals(s, roundTripped)
+        assertEquals(1, roundTripped.savedOpticalPresets(LiquidGlassStyle.IOS27).size)
+        assertEquals("通透|定制", roundTripped.savedOpticalPresets(LiquidGlassStyle.IOS27).first().name)
+        assertEquals(custom26.clamped(), roundTripped.effectiveOpticalParams(LiquidGlassStyle.IOS26))
+        assertEquals(custom27.clamped(), roundTripped.effectiveOpticalParams(LiquidGlassStyle.IOS27))
+
+        // Deleting an active saved preset falls back to DEFAULT.
+        val deleted = s.withOpticalPresetKey(LiquidGlassStyle.IOS27, "saved:p1")
+            .withoutSavedOpticalPreset(LiquidGlassStyle.IOS27, "p1")
+        assertTrue(deleted.savedOpticalPresets(LiquidGlassStyle.IOS27).isEmpty())
+        assertEquals(GlassOpticalPreset.DEFAULT.key, deleted.activeOpticalPresetKey(LiquidGlassStyle.IOS27))
+        assertEquals(GlassOpticalParams.DEFAULT.copy(blurScale = 0.2f), deleted.effectiveOpticalParams(LiquidGlassStyle.IOS27))
     }
 }

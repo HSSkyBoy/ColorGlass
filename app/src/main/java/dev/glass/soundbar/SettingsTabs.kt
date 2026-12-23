@@ -29,7 +29,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.zeaze.tianyinwallpaper.backdrop.Backdrop
+import dev.liquidglass.backdrop.Backdrop
 import dev.liquidglass.AnimatedGlassGlyph
 import dev.liquidglass.GlassGlyph
 import dev.liquidglass.GlassGlyphs
@@ -46,7 +46,6 @@ internal enum class SettingsTab(
     private val glyphProvider: () -> GlassGlyph,
 ) {
     PANEL(R.string.tab_panel, R.string.tab_panel_title, { GlassGlyphs.sliders }),
-    SHORTCUTS(R.string.tab_shortcuts, R.string.tab_shortcuts_title, { GlassGlyphs.bolt }),
     SETTINGS(R.string.tab_settings, R.string.tab_settings_title, { GlassGlyphs.settings }),
     ;
 
@@ -68,6 +67,12 @@ internal fun SettingsTabBar(
         return
     }
     val colors = LocalIos27PageColors.current
+    val optical = LocalGlassOpticalState.current
+    val dark = !isLightTheme
+    val tabButtonStyle = optical.buttonStyle()
+    val tabSurfaceColor = optical.tabBarSurfaceColor(dark)
+    val tabLensHeight = (24f * optical.params.bevelScale).coerceIn(2f, 40f).dp
+    val tabLensAmount = (24f * optical.params.refractionScale).coerceIn(0f, 48f).dp
     val labels = SettingsTab.entries.map { stringResource(it.labelRes) }
     val restartLabel = stringResource(R.string.action_restart_scope)
     GlassTabBar(
@@ -75,8 +80,12 @@ internal fun SettingsTabBar(
         selectedIndex = selectedTabIndex,
         onSelectedIndexChange = onTabSelected,
         backdrop = backdrop,
-        darkTheme = !isLightTheme,
+        darkTheme = dark,
         accentColor = colors.accent,
+        surfaceColor = tabSurfaceColor,
+        blurRadius = tabButtonStyle.blurRadius,
+        lensHeight = tabLensHeight,
+        lensAmount = tabLensAmount,
         modifier = modifier.padding(horizontal = 20.dp).widthIn(max = 360.dp).fillMaxWidth(),
         preset = GlassTabBarPreset.MeloX,
         layout = GlassTabBarDefaults.layout(GlassTabBarPreset.MeloX, showSearchButton = true),

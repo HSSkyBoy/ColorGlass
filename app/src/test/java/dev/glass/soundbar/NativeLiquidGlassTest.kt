@@ -6,6 +6,287 @@ import org.junit.Test
 import kotlin.math.PI
 
 class NativeLiquidGlassTest {
+    @Test fun earlyTintRangeKeepsTwentyPercentOrExplicitBlur() {
+        val defaults = GlassOpticalParams.DEFAULT
+        for (params in listOf(defaults, defaults.copy(customBlur = true, blurScale = 1.75f))) {
+            val expectedScale = if (params.customBlur) 1.75f else 0.2f
+            val expectedDp = LiquidGlassParams.previewBlurDp(expectedScale)
+            for (level in listOf(0f, 0.2f, 0.5f, 0.7f)) {
+                val state = InAppGlassOpticalState(params = params, tintLevel = level)
+                assertEquals(expectedDp, state.buttonStyle().blurRadius.value, 0.0001f)
+                assertEquals(expectedScale, state.menuOpticalParams(dark = true).blurScale, 0.0001f)
+                val tier = LiquidGlassParams.ios27TintProfile(level, night = true, LiquidGlassSurfaceRole.BUTTON)
+                assertEquals(tier.veilAlpha, state.surfaceColor(dark = true).alpha, 0.003f)
+            }
+        }
+    }
+
+    @Test fun onlyCustomOpacityDisablesOuterSliderAndResetPreservesBlur() {
+        val blur = GlassOpticalParams(customBlur = true, blurScale = 0f)
+        assertTrue(!blur.overridesOuterTintSlider)
+        assertEquals(0f, blur.previewBlurDp, 0.0001f)
+        val both = blur.copy(customTint = true, tintAlphaScale = 0.62f)
+        assertTrue(both.overridesOuterTintSlider)
+        assertTrue(both.resetBlur().overridesOuterTintSlider)
+        assertEquals(0.62f, both.resolvedTintAlpha(0.2f), 0.0001f)
+        assertEquals(blur, both.linkedTint())
+        assertEquals(GlassOpticalParams.DEFAULT, blur.resetBlur())
+    }
+
+    @Test fun manualAlphaOverridesInactiveGlassWithoutDimmingActiveControls() {
+        for (style in LiquidGlassStyle.entries) {
+            for (alpha in listOf(0f, 0.62f, 0.95f)) {
+                val params = GlassOpticalParams(customTint = true, tintAlphaScale = alpha)
+                for (scale in listOf(0f, 1f, 2f)) {
+                    fun tint(argb: Int, enabled: Boolean) = NativeLiquidGlass.systemUiGlassTint(
+                        argb, LiquidGlassScope.CONTROL_CENTER, LiquidGlassSurfaceRole.BUTTON,
+                        scale, enabled, true, style, params,
+                    )[3]
+                    assertEquals(alpha, tint(0, true), 0.0001f)
+                    assertEquals(alpha, tint(0x66444444, true), 0.0001f)
+                    assertEquals(0f, tint(0, false), 0.0001f)
+                    assertEquals(0.96f, tint(0xFFFFFFFF.toInt(), true), 0.001f)
+                }
+            }
+        }
+    }
+
+    @Test fun tintChangesLeaveBothButtonLensAxesAndMenuGeometryFixed() {
+        for (params in listOf(GlassOpticalParams.DEFAULT, GlassOpticalParams(bevelScale = 0.7f, refractionScale = 0.4f))) {
+            val clear = InAppGlassOpticalState(params = params, tintLevel = 0f)
+            for (step in 0..100) {
+                val state = clear.copy(tintLevel = step / 100f)
+                val button = state.buttonStyle()
+                val group = state.previewGroupStyle()
+                assertEquals(clear.buttonStyle().copy(blurRadius = button.blurRadius), button)
+                assertEquals(clear.previewGroupStyle().copy(blurRadius = group.blurRadius), group)
+                for (night in listOf(true, false)) {
+                    val menu = state.menuOpticalParams(night)
+                    assertEquals(params.refractionScale, menu.refractionScale, 0.0001f)
+                    assertEquals(params.bevelScale, menu.bevelScale, 0.0001f)
+                }
+            }
+        }
+    }
+
+    @Test fun previewGroupUsesSeparateRefractionAndBevelControls() {
+        val state = InAppGlassOpticalState()
+        val base = state.previewGroupStyle()
+        val bevel = state.copy(params = state.params.copy(bevelScale = 0.8f)).previewGroupStyle()
+        val refraction = state.copy(params = state.params.copy(refractionScale = 0.5f)).previewGroupStyle()
+        assertEquals(19.2f, base.lensRadiusX.value, 0.001f)
+        assertEquals(12f, base.lensRadiusY.value, 0.001f)
+        assertEquals(base.lensRadiusX, bevel.lensRadiusX)
+        assertEquals(6f, bevel.lensRadiusY.value, 0.001f)
+        assertEquals(base.lensRadiusY, refraction.lensRadiusY)
+        assertEquals(9.6f, refraction.lensRadiusX.value, 0.001f)
+    }
+
+    @Test fun lightButtonMatchesReferenceContrastLossWithoutChangingCustomOpacity() {
+        fun surface(level: Float) = InAppGlassOpticalState(tintLevel = level).surfaceColor(false)
+        val clear = surface(0f)
+        val balanced = surface(0.5f)
+        val transmissionRatio = (1f - balanced.alpha) / (1f - clear.alpha)
+        assertEquals(15f / 60f, transmissionRatio, 0.015f)
+        for (color in listOf(clear, balanced)) {
+            val blank = 211f * (1f - color.alpha) + color.green * 255f * color.alpha
+            assertEquals(227f, blank, 2f)
+        }
+        for (level in listOf(0f, 0.5f, 1f)) {
+            val tint = NativeLiquidGlass.systemUiGlassTint(
+                0, LiquidGlassScope.CONTROL_CENTER, LiquidGlassSurfaceRole.BUTTON, level * 2f,
+                whiteVeilEnabled = true, night = false, style = LiquidGlassStyle.IOS27,
+            )
+            assertEquals(surface(level).alpha, tint[3], 0.003f)
+            val manual = GlassOpticalParams(customTint = true, tintAlphaScale = 0.62f)
+            assertEquals(0.62f, InAppGlassOpticalState(params = manual, tintLevel = level).surfaceColor(false).alpha, 0.003f)
+        }
+    }
+
+    @Test fun lightButtonMatchesBlackAndPaperThroughoutDrag() {
+        var previous = 0f
+        for (step in 0..100) {
+            val state = InAppGlassOpticalState(tintLevel = step / 100f)
+            val black = state.surfaceColor(false, backdropLuma = 0f)
+            val center = black.green * black.alpha * 255f
+            val expected = if (step <= 50) 94f + 28f * step / 50f else 122f + 42f * (step - 50) / 50f
+            assertEquals(expected, center, 1f)
+            assertTrue(center >= previous)
+            previous = center
+            val paper = state.surfaceColor(false, backdropLuma = 211f / 255f)
+            assertEquals(227f, 211f * (1f - paper.alpha) + paper.green * paper.alpha * 255f, 1f)
+            val mixed = state.surfaceColor(false, backdropLuma = 0.325f)
+            assertEquals((black.alpha + paper.alpha) / 2f, mixed.alpha, 0.004f)
+        }
+    }
+
+    @Test fun fieldAdaptationIsLimitedToAutomaticLightButtons() {
+        val state = InAppGlassOpticalState(tintLevel = 0.5f)
+        for (other in listOf(
+            state.copy(params = GlassOpticalParams(customTint = true, tintAlphaScale = 0.62f)),
+            state.copy(whiteVeil = false),
+            state.copy(style = LiquidGlassStyle.IOS26),
+        )) {
+            assertEquals(other.surfaceColor(false, 1f), other.surfaceColor(false, 0f))
+        }
+        assertEquals(state.surfaceColor(true, 1f), state.surfaceColor(true, 0f))
+        for (role in LiquidGlassSurfaceRole.entries) {
+            val tier = LiquidGlassParams.ios27TintProfile(0.5f, night = false, role)
+            assertEquals(role == LiquidGlassSurfaceRole.BUTTON, tier.blackVeilAlpha != null)
+        }
+    }
+
+    @Test fun lastSegmentIncreasesBlurBeforeTheLensWithoutExtraTint() {
+        val base = LiquidGlassParams.previewBlurDp(0.2f)
+        var previous = base
+        for (step in 0..100) {
+            val level = step / 100f
+            val state = InAppGlassOpticalState(tintLevel = level)
+            val radius = state.previewGroupStyle().blurRadius.value
+            assertEquals(radius, state.buttonStyle().blurRadius.value, 0.0001f)
+            assertTrue(radius >= previous)
+            val effective = PanelSettings().withOuterTintLevel(level).effectiveOpticalParams(LiquidGlassStyle.IOS27)
+            if (step <= 70) assertEquals(0.2f, effective.blurScale, 0.0001f)
+            if (step == 81) assertEquals(0.6f, effective.blurScale, 0.001f)
+            if (step >= 92) assertEquals(1f, effective.blurScale, 0.001f)
+            assertEquals(effective.previewBlurDp, radius, 0.0001f)
+            val extra = effective.extraButtonBlurDp()
+            assertEquals(radius * radius, base * base + extra * extra, 0.001f)
+            for (dark in listOf(false, true)) {
+                assertEquals(state.surfaceColor(dark).alpha, state.tabBarSurfaceColor(dark).alpha, 0f)
+            }
+            previous = radius
+        }
+    }
+
+    @Test fun manualBlurSkipsAutomaticBlurBoost() {
+        for (params in listOf(
+            GlassOpticalParams(blurScale = 0f, customBlur = true),
+            GlassOpticalParams(blurScale = 1.75f, customBlur = true),
+        )) {
+            val state = InAppGlassOpticalState(tintLevel = 1f, params = params)
+            assertEquals(params.previewBlurDp, state.previewGroupStyle().blurRadius.value, 0.0001f)
+            assertEquals(0f, params.extraButtonBlurDp(), 0f)
+        }
+        val old = InAppGlassOpticalState(style = LiquidGlassStyle.IOS26, tintLevel = 1f)
+        assertEquals(4.5f, old.buttonStyle().blurRadius.value, 0.0001f)
+    }
+
+    @Test fun tabBarUsesNeutralThemeTintAndHonorsOverrides() {
+        for (level in listOf(0f, 0.5f, 0.8f, 1f)) {
+            val state = InAppGlassOpticalState(tintLevel = level)
+            val light = state.tabBarSurfaceColor(false)
+            assertEquals(1f, light.red, 0f)
+            assertEquals(1f, light.green, 0f)
+            assertEquals(1f, light.blue, 0f)
+            val dark = state.tabBarSurfaceColor(true)
+            assertTrue(dark.red < 0.1f && dark.red == dark.green && dark.green == dark.blue)
+            for (night in listOf(false, true)) {
+                assertEquals(0f, state.copy(whiteVeil = false).tabBarSurfaceColor(night).alpha, 0f)
+                val manual = state.copy(params = GlassOpticalParams(customTint = true, tintAlphaScale = 0.62f))
+                assertEquals(0.62f, manual.tabBarSurfaceColor(night).alpha, 0.003f)
+                val old = state.copy(style = LiquidGlassStyle.IOS26)
+                assertEquals(old.surfaceColor(night), old.tabBarSurfaceColor(night))
+            }
+        }
+    }
+
+    @Test fun ios27ThreeStopProfileScalesOverlayMonotonically() {
+        val clearLight = LiquidGlassParams.ios27TintProfile(0f, night = false, LiquidGlassSurfaceRole.BUTTON)
+        val midLight = LiquidGlassParams.ios27TintProfile(0.5f, night = false, LiquidGlassSurfaceRole.BUTTON)
+        val tintedLight = LiquidGlassParams.ios27TintProfile(1f, night = false, LiquidGlassSurfaceRole.BUTTON)
+
+        assertTrue(clearLight.veilAlpha < midLight.veilAlpha && midLight.veilAlpha < tintedLight.veilAlpha)
+        assertTrue(clearLight.veilR > midLight.veilR && midLight.veilR > tintedLight.veilR)
+
+        assertEquals(0f, LiquidGlassParams.snapIos27TintLevel(0.1f), 0.001f)
+        assertEquals(0.5f, LiquidGlassParams.snapIos27TintLevel(0.45f), 0.001f)
+        assertEquals(1f, LiquidGlassParams.snapIos27TintLevel(0.9f), 0.001f)
+
+        // During drag, center snaps within ±0.035 while ends remain continuous;
+        // on release, values past the left/right dots snap all the way to 0.0 / 1.0.
+        assertEquals(0.05f, LiquidGlassParams.magneticDragIos27TintLevel(0.05f), 0.001f)
+        assertEquals(0.5f, LiquidGlassParams.magneticDragIos27TintLevel(0.48f), 0.001f)
+        assertEquals(0.95f, LiquidGlassParams.magneticDragIos27TintLevel(0.95f), 0.001f)
+
+        assertEquals(0f, LiquidGlassParams.releaseSnapIos27TintLevel(0.07f), 0.001f)
+        assertEquals(0.5f, LiquidGlassParams.releaseSnapIos27TintLevel(0.48f), 0.001f)
+        assertEquals(1f, LiquidGlassParams.releaseSnapIos27TintLevel(0.94f), 0.001f)
+        assertEquals(0.25f, LiquidGlassParams.releaseSnapIos27TintLevel(0.25f), 0.001f)
+        assertEquals(0.73f, LiquidGlassParams.releaseSnapIos27TintLevel(0.73f), 0.001f)
+
+        // iOS 26 keeps 0% veil at opacityScale == 0 while iOS 27 uses its Clear tier baseline.
+        val ios26Clear = NativeLiquidGlass.systemUiGlassTint(
+            sampledTintArgb = 0,
+            scope = LiquidGlassScope.NOTIFICATION,
+            role = LiquidGlassSurfaceRole.PANEL,
+            opacityScale = 0f,
+            whiteVeilEnabled = true,
+            night = false,
+            style = LiquidGlassStyle.IOS26,
+        )
+        val ios27Clear = NativeLiquidGlass.systemUiGlassTint(
+            sampledTintArgb = 0,
+            scope = LiquidGlassScope.NOTIFICATION,
+            role = LiquidGlassSurfaceRole.PANEL,
+            opacityScale = 0f,
+            whiteVeilEnabled = true,
+            night = false,
+            style = LiquidGlassStyle.IOS27,
+        )
+        assertEquals(0f, ios26Clear[3], 0.001f)
+        assertTrue(ios27Clear[3] > 0.10f)
+    }
+
+    @Test fun unifiedRadiusIsAbsoluteAndRespectsNativeShapes() {
+        val params = LiquidGlassParams
+        for (dp in listOf(1, 18, 28, 48)) {
+            val px = dp * 3.5f
+            assertEquals(px, params.launcherCornerRadius(480f, 480f, 3.5f, radiusDp = dp), 0.001f)
+            assertEquals(minOf(96f, px), params.launcherCornerRadius(480f, 192f, 3.5f, radiusDp = dp), 0.001f)
+            assertEquals(42f, params.launcherCornerRadius(196f, 196f, 3.5f, 42f, dp), 0.001f)
+            fun radius(role: LiquidGlassSurfaceRole, w: Float, h: Float) =
+                params.unifiedSystemUiCornerRadius(role, w, h, 3.5f, dp)
+            assertEquals(px, radius(LiquidGlassSurfaceRole.PANEL, 1158f, 505f))
+            assertEquals(minOf(px, 104f), radius(LiquidGlassSurfaceRole.BUTTON, 480f, 208f))
+            assertEquals(98f, radius(LiquidGlassSurfaceRole.BUTTON, 196f, 196f))
+            assertEquals(null, radius(LiquidGlassSurfaceRole.SLIDER_TRACK, 196f, 480f))
+            assertEquals(null, radius(LiquidGlassSurfaceRole.SLIDER_PROGRESS, 196f, 480f))
+        }
+    }
+
+    @Test fun smallFolderKeepsLauncherRadiusAndOtherFoldersShareThePanelMaterial() {
+        val density = 3.5f
+        assertEquals(LiquidGlassSurfaceRole.BUTTON, LiquidGlassParams.launcherRole(2, 56f))
+        for (nativeRadius in listOf(42f, 90f, 120f)) {
+            val radius = LiquidGlassParams.launcherCornerRadius(196f, 196f, density, nativeRadius)
+            assertEquals(minOf(nativeRadius, 98f), radius, 0.001f)
+        }
+        val large = LiquidGlassParams.launcherRole(1, 138f)
+        assertEquals(LiquidGlassSurfaceRole.PANEL, large)
+        for (type in listOf(15, 16)) {
+            val strip = LiquidGlassParams.launcherRole(type, 55f)
+            assertEquals(large, strip)
+            for (night in listOf(true, false)) {
+                fun veil(role: LiquidGlassSurfaceRole) = NativeLiquidGlass.systemUiGlassTint(
+                    0, LiquidGlassScope.LAUNCHER, role, 2f, whiteVeilEnabled = true, night = night,
+                )
+                assertTrue(veil(large).contentEquals(veil(strip)))
+                assertEquals(LiquidGlassParams.ios27Spec(large, night), LiquidGlassParams.ios27Spec(strip, night))
+            }
+        }
+        assertEquals(LiquidGlassSurfaceRole.BUTTON, LiquidGlassParams.launcherRole(null, 45f))
+    }
+
+    @Test fun launcherUsesOneCircularRadiusForFoldersAndClampsSearchCaps() {
+        val density = 3.5f
+        for ((w, h) in listOf(530f to 528f, 480f to 192f, 192f to 480f, 1080f to 640f)) {
+            assertEquals(81.725f, LiquidGlassParams.launcherCornerRadius(w, h, density), 0.01f)
+        }
+        assertEquals(46.7f, LiquidGlassParams.launcherCornerRadius(530f, 528f, 2f), 0.01f)
+        assertEquals(78f, LiquidGlassParams.launcherCornerRadius(1118f, 156f, density), 0.01f)
+    }
+
     @Test fun refractionParametersDifferBetweenIos26AndIos27() {
         val h27 = LiquidGlassParams.refractionHeightPx(
             width = 400f,

@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.view.View
 import java.lang.ref.WeakReference
@@ -18,6 +19,7 @@ internal enum class LiquidGlassScope {
     NOTIFICATION,
     CONTROL_CENTER,
     LOCKSCREEN,
+    LAUNCHER,
 }
 
 /** Real-time AGSL optical renderer for SystemUI volume, notification, and control center surfaces (iOS 26 & iOS 27). */
@@ -25,6 +27,7 @@ internal object NativeLiquidGlass {
     private data class ShaderState(
         val style: LiquidGlassStyle,
         val role: LiquidGlassSurfaceRole,
+        val scope: LiquidGlassScope,
         val w: Float,
         val h: Float,
         val radius: Float,
@@ -38,6 +41,7 @@ internal object NativeLiquidGlass {
         val opacityScale: Float,
         val sampledTintArgb: Int = 0,
         val rimColorArgb: Int = 0,
+        val opticalParams: GlassOpticalParams = GlassOpticalParams.DEFAULT,
     )
 
     private class Renderer(
@@ -45,9 +49,28 @@ internal object NativeLiquidGlass {
     ) {
         private var shader26: RuntimeShader? = null
         private var shader27: RuntimeShader? = null
+        private var blurRadiusPx = 0f
+        private var backdropBlur: RenderEffect? = null
         var failed26: Boolean = false
         var failed27: Boolean = false
         var lastState: ShaderState? = null
+
+        fun glassEffect(shader: RuntimeShader, state: ShaderState): RenderEffect {
+            val lens = RenderEffect.createRuntimeShaderEffect(shader, "content")
+            if (state.scope == LiquidGlassScope.VOLUME || state.role != LiquidGlassSurfaceRole.BUTTON ||
+                state.style != LiquidGlassStyle.IOS27
+            ) return lens
+            val radius = state.opticalParams.extraButtonBlurDp() * state.density
+            if (radius < 0.5f) return lens
+            // SystemUI and the launcher already supply blurred pixels. Only blur
+            // the backdrop further, before the lens, highlight and foreground.
+            val blur = backdropBlur?.takeIf { blurRadiusPx == radius }
+                ?: RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP).also {
+                    backdropBlur = it
+                    blurRadiusPx = radius
+                }
+            return RenderEffect.createChainEffect(lens, blur)
+        }
 
         fun obtainShader(style: LiquidGlassStyle): RuntimeShader? = when (style) {
             LiquidGlassStyle.IOS26 -> {
@@ -99,10 +122,12 @@ internal object NativeLiquidGlass {
         var highlightEnabled: Boolean,
         var tintEnabled: Boolean,
         var fixedRadius: Float?,
+        var radiusDp: Int,
         val manageConfig: Boolean,
         var dispersion: Float = PanelSettings.DEFAULT_DISPERSION,
         var opacityScale: Float = 1f,
         var scope: LiquidGlassScope = LiquidGlassScope.VOLUME,
+        var opticalParams: GlassOpticalParams = GlassOpticalParams.DEFAULT,
     )
 
     private val renderers = WeakHashMap<Drawable, Renderer>()
@@ -140,9 +165,12 @@ internal object NativeLiquidGlass {
         tone: Float,
         highlightEnabled: Boolean = true,
         tintEnabled: Boolean = true,
+        fixedRadius: Float? = null,
         dispersion: Float = PanelSettings.DEFAULT_DISPERSION,
         opacityScale: Float = 1f,
         scope: LiquidGlassScope = LiquidGlassScope.LOCKSCREEN,
+        radiusDp: Int = 0,
+        opticalParams: GlassOpticalParams = GlassOpticalParams.DEFAULT,
     ): Boolean {
         val existing = targets[drawable]
         if (existing != null) {
@@ -152,9 +180,12 @@ internal object NativeLiquidGlass {
             existing.tone = tone
             existing.highlightEnabled = highlightEnabled
             existing.tintEnabled = tintEnabled
+            existing.fixedRadius = fixedRadius
+            existing.radiusDp = radiusDp
             existing.dispersion = dispersion
             existing.opacityScale = opacityScale
             existing.scope = scope
+            existing.opticalParams = opticalParams
         } else {
             targets[drawable] = SurfaceTarget(
                 host = WeakReference(host),
@@ -165,11 +196,13 @@ internal object NativeLiquidGlass {
                 tone = tone,
                 highlightEnabled = highlightEnabled,
                 tintEnabled = tintEnabled,
-                fixedRadius = null,
+                fixedRadius = fixedRadius,
+                radiusDp = radiusDp,
                 manageConfig = false,
                 dispersion = dispersion,
                 opacityScale = opacityScale,
                 scope = scope,
+                opticalParams = opticalParams,
             )
         }
         renderers[drawable]?.lastState = null
@@ -189,6 +222,7 @@ internal object NativeLiquidGlass {
         dispersion: Float = PanelSettings.DEFAULT_DISPERSION,
         opacityScale: Float = 1f,
         scope: LiquidGlassScope = LiquidGlassScope.VOLUME,
+        opticalParams: GlassOpticalParams = GlassOpticalParams.DEFAULT,
     ): Boolean {
         if (drawable.javaClass.simpleName != "AutoBlurDrawable") return false
         val proxy = runCatching { Reflect.call(drawable, "getViewBlurProxy") }.getOrNull() ?: return false
@@ -206,6 +240,7 @@ internal object NativeLiquidGlass {
             dispersion = dispersion,
             opacityScale = opacityScale,
             scope = scope,
+            opticalParams = opticalParams,
         )
     }
 
@@ -223,17 +258,21 @@ internal object NativeLiquidGlass {
         dispersion: Float = PanelSettings.DEFAULT_DISPERSION,
         opacityScale: Float = 1f,
         scope: LiquidGlassScope = LiquidGlassScope.VOLUME,
+        radiusDp: Int = 0,
+        opticalParams: GlassOpticalParams = GlassOpticalParams.DEFAULT,
     ): Boolean {
         return runCatching {
             val config = runCatching { Reflect.call(proxy, "getBlurConfig") }.getOrNull() ?: return@runCatching false
             if (manageConfig) {
-                val targetBlur = when (scope) {
+                val baseBlur = when (scope) {
                     LiquidGlassScope.NOTIFICATION -> 20
                     LiquidGlassScope.CONTROL_CENTER ->
                         if (role == LiquidGlassSurfaceRole.PANEL) 20 else 16
                     LiquidGlassScope.LOCKSCREEN -> 16
+                    LiquidGlassScope.LAUNCHER -> 16
                     LiquidGlassScope.VOLUME -> LiquidGlassParams.blurRadius(role, style)
                 }
+                val targetBlur = (baseBlur * opticalParams.blurMultiplier).toInt().coerceIn(0, 80)
                 // Preserve live platformMixConfig for Control Center & Notifications so:
                 // 1) MixColorTileDrawable / MixColorPluginDrawable do not skip super.draw()
                 // 2) Live active/inactive overlay colors can be sampled into uTint on every frame.
@@ -276,9 +315,11 @@ internal object NativeLiquidGlass {
                 existing.highlightEnabled = highlightEnabled
                 existing.tintEnabled = tintEnabled
                 existing.fixedRadius = fixedRadius
+                existing.radiusDp = radiusDp
                 existing.dispersion = dispersion
                 existing.opacityScale = opacityScale
                 existing.scope = scope
+                existing.opticalParams = opticalParams
             } else {
                 targets[drawable] = SurfaceTarget(
                     host = WeakReference(host),
@@ -290,10 +331,12 @@ internal object NativeLiquidGlass {
                     highlightEnabled = highlightEnabled,
                     tintEnabled = tintEnabled,
                     fixedRadius = fixedRadius,
+                    radiusDp = radiusDp,
                     manageConfig = manageConfig,
                     dispersion = dispersion,
                     opacityScale = opacityScale,
                     scope = scope,
+                    opticalParams = opticalParams,
                 )
             }
             renderers[drawable]?.lastState = null
@@ -304,9 +347,14 @@ internal object NativeLiquidGlass {
     }
 
     fun attachSlider(slider: View, settings: PanelSettings) {
-        val tone = settings.sliderToneFor(slider.context)
         val tintEnabled = settings.sliderTintEnabled()
-        val opacityScale = settings.sliderTintAlphaScale()
+        val tone = if (tintEnabled) settings.sliderToneFor(slider.context) else 0f
+        val opacityScale = if (tintEnabled) {
+            settings.sliderTintAlphaScale()
+        } else {
+            settings.glassOpacityScale()
+        }
+        val opticalParams = settings.effectiveOpticalParams(settings.glassStyle)
         findAutoBlurDrawable(slider)?.let { track ->
             attach(
                 host = slider,
@@ -318,6 +366,7 @@ internal object NativeLiquidGlass {
                 tintEnabled = tintEnabled,
                 dispersion = settings.dispersion,
                 opacityScale = opacityScale,
+                opticalParams = opticalParams,
             )
         }
         if (DeviceProfile.current == DeviceProfile.ONEPLUS_15) {
@@ -332,6 +381,7 @@ internal object NativeLiquidGlass {
                     tintEnabled = tintEnabled,
                     dispersion = settings.dispersion,
                     opacityScale = opacityScale,
+                    opticalParams = opticalParams,
                 )
             }
         }
@@ -339,16 +389,24 @@ internal object NativeLiquidGlass {
 
     fun attachButton(button: View, settings: PanelSettings) {
         val drawable = findAutoBlurDrawable(button) ?: return
+        val tintEnabled = settings.sliderTintEnabled()
+        val tone = if (tintEnabled) settings.sliderToneFor(button.context) else 0f
+        val opacityScale = if (tintEnabled) {
+            settings.sliderTintAlphaScale()
+        } else {
+            settings.glassOpacityScale()
+        }
         attach(
             host = button,
             drawable = drawable,
             role = LiquidGlassSurfaceRole.BUTTON,
             style = settings.glassStyle,
-            tone = settings.sliderToneFor(button.context),
+            tone = tone,
             highlightEnabled = true,
-            tintEnabled = settings.sliderTintEnabled(),
+            tintEnabled = tintEnabled,
             dispersion = settings.dispersion,
-            opacityScale = settings.sliderTintAlphaScale(),
+            opacityScale = opacityScale,
+            opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
         )
     }
 
@@ -450,7 +508,11 @@ internal object NativeLiquidGlass {
             }
             else -> 0
         }
-        val rimColorArgb = if (target.scope != LiquidGlassScope.VOLUME && target.scope != LiquidGlassScope.LOCKSCREEN) {
+        val rimColorArgb = if (
+            target.scope != LiquidGlassScope.VOLUME &&
+            target.scope != LiquidGlassScope.LOCKSCREEN &&
+            target.scope != LiquidGlassScope.LAUNCHER
+        ) {
             NativeSystemUiGlass.resolveMediaRimColor(host)
         } else 0
         return runCatching {
@@ -462,6 +524,7 @@ internal object NativeLiquidGlass {
             drawing.set(true)
             try {
                 val usedScrim = target.scope != LiquidGlassScope.VOLUME &&
+                    target.scope != LiquidGlassScope.LAUNCHER &&
                     NativeSystemUiGlass.drawCapturedScrimBackdrop(rec, host, bounds, target.scope)
                 if (!usedScrim) {
                     if (bounds.left != 0 || bounds.top != 0) {
@@ -476,6 +539,7 @@ internal object NativeLiquidGlass {
             val state = ShaderState(
                 style = target.style,
                 role = target.role,
+                scope = target.scope,
                 w = w,
                 h = h,
                 radius = radius,
@@ -489,6 +553,7 @@ internal object NativeLiquidGlass {
                 opacityScale = target.opacityScale,
                 sampledTintArgb = sampledTintArgb,
                 rimColorArgb = rimColorArgb,
+                opticalParams = target.opticalParams,
             )
             if (renderer.lastState != state) {
                 when (target.style) {
@@ -517,7 +582,7 @@ internal object NativeLiquidGlass {
                         rimColorArgb = rimColorArgb,
                     )
                 }
-                node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
+                node.setRenderEffect(renderer.glassEffect(shader, state))
                 renderer.lastState = state
             }
             canvas.drawRenderNode(node)
@@ -541,35 +606,50 @@ internal object NativeLiquidGlass {
         rimColorArgb: Int = 0,
     ) {
         val spec = LiquidGlassParams.profile(target.role, LiquidGlassStyle.IOS26)
+        val p = target.opticalParams
+        val volumeTintOverride = target.scope == LiquidGlassScope.VOLUME && target.tintEnabled
         val tint = if (target.scope != LiquidGlassScope.VOLUME) {
-            systemUiGlassTint(sampledTintArgb, target.scope, target.role, target.opacityScale)
+            systemUiGlassTint(
+                sampledTintArgb, target.scope, target.role, target.opacityScale, target.tintEnabled, night,
+                opticalParams = p,
+            )
+        } else if (volumeTintOverride) {
+            LiquidGlassParams.tintRgba(night, target.tone, target.role, LiquidGlassStyle.IOS26, true, target.opacityScale)
         } else {
-            LiquidGlassParams.tintRgba(night, target.tone, target.role, LiquidGlassStyle.IOS26, target.tintEnabled, target.opacityScale)
+            LiquidGlassParams.tintRgba(night, 0f, target.role, LiquidGlassStyle.IOS26, true, target.opacityScale)
+        }
+        val tintAlpha = if (target.scope == LiquidGlassScope.VOLUME && !volumeTintOverride) {
+            p.resolvedTintAlpha(tint[3])
+        } else {
+            tint[3].coerceIn(0f, 0.98f)
         }
         shader.setFloatUniform("uSize", w, h)
         shader.setFloatUniform("uRadius", radius.coerceAtLeast(0f))
         shader.setFloatUniform(
             "uRefractionHeight",
-            LiquidGlassParams.refractionHeightPx(w, h, density, target.role, LiquidGlassStyle.IOS26),
+            LiquidGlassParams.refractionHeightPx(w, h, density, target.role, LiquidGlassStyle.IOS26) * p.bevelScale,
         )
         shader.setFloatUniform(
             "uRefractionAmount",
-            LiquidGlassParams.refractionAmountPx(amount, density, target.role, LiquidGlassStyle.IOS26),
+            LiquidGlassParams.refractionAmountPx(amount, density, target.role, LiquidGlassStyle.IOS26) * p.refractionScale,
         )
-        shader.setFloatUniform("uDepthEffect", spec.depthEffect)
-        shader.setFloatUniform("uChromaticAberration", LiquidGlassParams.chromaticAberration(target.role, target.dispersion) * amount)
-        shader.setFloatUniform("uTint", tint[0], tint[1], tint[2], tint[3])
+        shader.setFloatUniform("uDepthEffect", (spec.depthEffect * p.depthOrBrightness).coerceIn(0f, 1.5f))
+        shader.setFloatUniform(
+            "uChromaticAberration",
+            LiquidGlassParams.effectiveDispersion(target.role, target.dispersion, p.dispersionScale) * amount,
+        )
+        shader.setFloatUniform("uTint", tint[0], tint[1], tint[2], tintAlpha)
         shader.setFloatUniform("uHighlight", if (target.highlightEnabled) 1f else 0f)
         shader.setFloatUniform("uAmount", amount)
         shader.setFloatUniform("uDark", if (night) 1f else 0f)
         shader.setFloatUniform("uPixelScale", density)
-        shader.setFloatUniform("uSaturation", if (night) spec.saturationDark else spec.saturationLight)
+        shader.setFloatUniform("uSaturation", (if (night) spec.saturationDark else spec.saturationLight) * p.saturationScale)
         val widthBoost = if (rimColorArgb != 0) 1.8f else 1f
-        shader.setFloatUniform("uRimWidth", spec.rimWidthDp * widthBoost)
-        shader.setFloatUniform("uRimStrength", if (night) spec.rimDark else spec.rimLight)
+        shader.setFloatUniform("uRimWidth", spec.rimWidthDp * widthBoost * p.rimWidthScale)
+        shader.setFloatUniform("uRimStrength", (if (night) spec.rimDark else spec.rimLight) * p.rimScale)
         shader.setFloatUniform("uRimExponent", spec.rimExponent)
-        shader.setFloatUniform("uHairline", if (night) spec.hairlineDark else spec.hairlineLight)
-        shader.setFloatUniform("uBevelStrength", if (night) spec.bevelDark else spec.bevelLight)
+        shader.setFloatUniform("uHairline", (if (night) spec.hairlineDark else spec.hairlineLight) * p.rimScale)
+        shader.setFloatUniform("uBevelStrength", (if (night) spec.bevelDark else spec.bevelLight) * p.glowOrContrast)
         bindRimColorUniform(shader, rimColorArgb)
     }
 
@@ -586,35 +666,72 @@ internal object NativeLiquidGlass {
         rimColorArgb: Int = 0,
     ) {
         val spec = LiquidGlassParams.ios27Spec(target.role, night, target.tone, target.tintEnabled, target.opacityScale)
+        val p = target.opticalParams
+        val volumeTintOverride = target.scope == LiquidGlassScope.VOLUME && target.tintEnabled
+        val tier = if (target.scope != LiquidGlassScope.VOLUME || !volumeTintOverride) {
+            LiquidGlassParams.ios27TintProfile(target.opacityScale * 0.5f, night, target.role)
+        } else {
+            null
+        }
         val turns = LiquidGlassParams.menuRimTurns(w, h, radius)
-        val shine = if (rimColorArgb != 0) maxOf(spec.menuRimShine, 0.34f) else spec.menuRimShine
-        val brightness = spec.brightness
+        val shine = (if (rimColorArgb != 0) maxOf(spec.menuRimShine, 0.34f) else spec.menuRimShine) * p.rimScale
         shader.setFloatUniform("uSize", w, h)
         shader.setFloatUniform("uRadius", radius.coerceAtLeast(0f))
         shader.setFloatUniform("uDensity", density)
-        shader.setFloatUniform("uRefractionPx", spec.refractionDp * density)
-        shader.setFloatUniform("uBevelPx", spec.bevelDp * density)
-        shader.setFloatUniform("uSaturation", spec.saturation)
-        shader.setFloatUniform("uBrightness", brightness)
+        shader.setFloatUniform("uRefractionPx", spec.refractionDp * density * p.refractionScale)
+        shader.setFloatUniform("uBevelPx", spec.bevelDp * density * p.bevelScale)
+        shader.setFloatUniform("uSaturation", spec.saturation * (tier?.saturationScale ?: 1f) * p.saturationScale)
+        // AGSL multiplies the sampled RGB by this value. A gain of 1 preserves the wallpaper.
+        shader.setFloatUniform("uBrightness", (spec.brightness * p.depthOrBrightness).coerceIn(0.6f, 1.5f))
+        shader.setFloatUniform("uColorContrast", p.glowOrContrast.coerceIn(0f, 2f))
+        var blackVeilAlpha = 0f
         if (target.scope != LiquidGlassScope.VOLUME) {
-            val tint = systemUiGlassTint(sampledTintArgb, target.scope, target.role, target.opacityScale)
-            shader.setFloatUniform("uTint", tint[0], tint[1], tint[2], tint[3])
-            shader.setFloatUniform("uContrast", 0f)
-        } else {
-            shader.setFloatUniform("uTint", spec.tintR, spec.tintG, spec.tintB, spec.tintAlpha)
+            val tint = systemUiGlassTint(
+                sampledTintArgb = sampledTintArgb,
+                scope = target.scope,
+                role = target.role,
+                opacityScale = target.opacityScale,
+                whiteVeilEnabled = target.tintEnabled,
+                night = night,
+                style = LiquidGlassStyle.IOS27,
+                opticalParams = p,
+            )
+            val finalAlpha = tint[3].coerceIn(0f, 0.98f)
+            // Preserve the sampled base under the veil and the 0.95/0.96 active states.
+            if (target.tintEnabled && !p.customTint && finalAlpha < 0.95f && tier?.blackVeilAlpha != null) {
+                val light = p.resolvedTintAlpha(tier.veilAlpha)
+                val black = p.resolvedTintAlpha(tier.blackVeilAlpha)
+                val base = ((finalAlpha - light) / (1f - light)).coerceIn(0f, 1f)
+                blackVeilAlpha = black + base * (1f - black)
+            }
+            shader.setFloatUniform("uTint", tint[0], tint[1], tint[2], finalAlpha)
+            shader.setFloatUniform("uContrast", if (target.tintEnabled) p.adaptiveTintContrast(night) else 0f)
+        } else if (volumeTintOverride) {
+            // Volume bar tint is explicitly enabled: override global tintAlpha with volume tint.
+            shader.setFloatUniform("uTint", spec.tintR, spec.tintG, spec.tintB, spec.tintAlpha.coerceIn(0f, 0.98f))
             shader.setFloatUniform("uContrast", spec.contrast)
+        } else {
+            val t = tier!!
+            val alpha = p.resolvedTintAlpha(t.veilAlpha)
+            shader.setFloatUniform("uTint", t.veilR, t.veilG, t.veilB, alpha.coerceIn(0f, 0.95f))
+            shader.setFloatUniform("uContrast", p.adaptiveTintContrast(night))
         }
-        shader.setFloatUniform("uRim", spec.rim, spec.rimWidthDp, spec.rimTail, spec.rimFocus)
-        shader.setFloatUniform("uRimAdded", spec.rimAdded)
-        shader.setFloatUniform("uHairline", spec.hairline, spec.hairlineSide)
-        shader.setFloatUniform("uMenuRim", spec.menuRimSide, spec.menuRimCorner, spec.menuRimFlat, spec.menuRimShine)
+        // Shaders are reused across roles, including panels and volume controls.
+        shader.setFloatUniform("uBlackVeilAlpha", blackVeilAlpha)
+        shader.setFloatUniform("uRim", spec.rim * p.rimScale, spec.rimWidthDp * p.rimWidthScale, spec.rimTail, spec.rimFocus)
+        shader.setFloatUniform("uRimAdded", spec.rimAdded * p.rimScale)
+        shader.setFloatUniform("uHairline", spec.hairline * p.rimScale, spec.hairlineSide * p.rimScale)
+        shader.setFloatUniform("uMenuRim", spec.menuRimSide * p.rimScale, spec.menuRimCorner * p.rimScale, spec.menuRimFlat * p.rimScale, spec.menuRimShine * p.rimScale)
         shader.setFloatUniform("uShineTurns0", turns[0], turns[1], turns[2], turns[3])
         shader.setFloatUniform("uShineTurns1", turns[4], turns[5], turns[6], turns[7])
         shader.setFloatUniform("uShineLit0", shine, shine * 0.68f, shine * 0.48f, shine * 0.38f)
         shader.setFloatUniform("uShineLit1", shine * 0.17f, shine * 0.07f, shine * 0.03f, 0f)
         shader.setFloatUniform("uHighlight", if (target.highlightEnabled) 1f else 0f)
         shader.setFloatUniform("uAmount", amount)
-        shader.setFloatUniform("uDispersion", LiquidGlassParams.chromaticAberration(target.role, target.dispersion))
+        shader.setFloatUniform(
+            "uDispersion",
+            LiquidGlassParams.effectiveDispersion(target.role, target.dispersion, p.dispersionScale),
+        )
         bindRimColorUniform(shader, rimColorArgb)
     }
 
@@ -714,6 +831,9 @@ internal object NativeLiquidGlass {
         height: Float,
         density: Float,
     ): Float {
+        if (target.scope == LiquidGlassScope.LAUNCHER) {
+            return LiquidGlassParams.launcherCornerRadius(width, height, density, target.fixedRadius, target.radiusDp)
+        }
         target.fixedRadius?.takeIf { it > 0f }?.let { return it.coerceAtMost(min(width, height) * 0.5f) }
         val capsule = min(width, height) * 0.5f
         if (target.scope == LiquidGlassScope.LOCKSCREEN) {
@@ -729,7 +849,7 @@ internal object NativeLiquidGlass {
                     return animated.coerceAtMost(capsule)
                 }
             } else {
-                LiquidGlassParams.unifiedSystemUiCornerRadius(target.role, width, height, density)
+                LiquidGlassParams.unifiedSystemUiCornerRadius(target.role, width, height, density, target.radiusDp)
                     ?.let { return it }
             }
         }
@@ -812,53 +932,106 @@ internal object NativeLiquidGlass {
         scope: LiquidGlassScope,
         role: LiquidGlassSurfaceRole,
         opacityScale: Float,
+        whiteVeilEnabled: Boolean = false,
+        night: Boolean = true,
+        style: LiquidGlassStyle = LiquidGlassStyle.IOS26,
+        opticalParams: GlassOpticalParams = GlassOpticalParams.DEFAULT,
     ): FloatArray {
         // Because the glass directly refracts the already-blurred & tinted ScrimView backdrop,
         // keep inactive tiles and panels lightly tinted, while smoothly boosting bright white
         // active Control Center buttons so ON vs OFF state reads clearly.
-        if (sampledTintArgb == 0) return floatArrayOf(0f, 0f, 0f, 0f)
-        val rawAlpha = ((sampledTintArgb ushr 24) and 0xFF) / 255f
-        val r = ((sampledTintArgb ushr 16) and 0xFF) / 255f
-        val g = ((sampledTintArgb ushr 8) and 0xFF) / 255f
-        val b = (sampledTintArgb and 0xFF) / 255f
         val scale = opacityScale.coerceIn(0f, 2f)
-        val baseAlpha = (rawAlpha * 0.34f * scale).coerceIn(0f, 0.24f)
-        val a: Float
-        var outR = r
-        var outG = g
-        var outB = b
-        if (scope == LiquidGlassScope.LOCKSCREEN) {
-            val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
-            val brightFactor = ((luma - 0.70f) / 0.20f).coerceIn(0f, 1f)
-            val stateFactor = ((rawAlpha - 0.50f) / 0.45f).coerceIn(0f, 1f)
-            val stateStrength = brightFactor * stateFactor
-            a = baseAlpha + (0.95f - baseAlpha) * stateStrength
-            if (stateStrength > 0.001f) {
-                outR = r + (0.98f - r) * stateStrength
-                outG = g + (0.98f - g) * stateStrength
-                outB = b + (0.99f - b) * stateStrength
+        var a = 0f
+        var outR = 0f
+        var outG = 0f
+        var outB = 0f
+        if (sampledTintArgb != 0) {
+            val rawAlpha = ((sampledTintArgb ushr 24) and 0xFF) / 255f
+            val r = ((sampledTintArgb ushr 16) and 0xFF) / 255f
+            val g = ((sampledTintArgb ushr 8) and 0xFF) / 255f
+            val b = (sampledTintArgb and 0xFF) / 255f
+            val baseAlpha = (rawAlpha * 0.34f * scale).coerceIn(0f, 0.24f)
+            outR = r
+            outG = g
+            outB = b
+            if (scope == LiquidGlassScope.LOCKSCREEN) {
+                val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                val brightFactor = ((luma - 0.70f) / 0.20f).coerceIn(0f, 1f)
+                val stateFactor = ((rawAlpha - 0.50f) / 0.45f).coerceIn(0f, 1f)
+                val stateStrength = brightFactor * stateFactor
+                a = baseAlpha + (0.95f - baseAlpha) * stateStrength
+                if (stateStrength > 0.001f) {
+                    outR = r + (0.98f - r) * stateStrength
+                    outG = g + (0.98f - g) * stateStrength
+                    outB = b + (0.99f - b) * stateStrength
+                }
+            } else if (scope == LiquidGlassScope.CONTROL_CENTER &&
+                (role == LiquidGlassSurfaceRole.BUTTON ||
+                    role == LiquidGlassSurfaceRole.SLIDER_TRACK ||
+                    role == LiquidGlassSurfaceRole.SLIDER_PROGRESS)
+            ) {
+                val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                // ColorOS QS active tiles use #73E6E6E6 / #7DE6E6E6 over #40CCCCCC (luma ~0.88,
+                // combined alpha ~0.59-0.62) with additive/screen blend, whereas inactive tiles stay
+                // at luma <= 0.48. Turn active buttons solid crisp white like iOS Control Center.
+                val brightFactor = ((luma - 0.62f) / 0.24f).coerceIn(0f, 1f)
+                val alphaFactor = ((rawAlpha - 0.25f) / 0.25f).coerceIn(0f, 1f)
+                val activeStrength = brightFactor * alphaFactor
+                val activeAlpha = 0.96f
+                a = baseAlpha + (activeAlpha - baseAlpha) * activeStrength
+                if (activeStrength > 0.001f) {
+                    outR = r + (0.98f - r) * activeStrength
+                    outG = g + (0.98f - g) * activeStrength
+                    outB = b + (0.99f - b) * activeStrength
+                }
+            } else {
+                a = baseAlpha
             }
-        } else if (scope == LiquidGlassScope.CONTROL_CENTER &&
-            (role == LiquidGlassSurfaceRole.BUTTON ||
-                role == LiquidGlassSurfaceRole.SLIDER_TRACK ||
-                role == LiquidGlassSurfaceRole.SLIDER_PROGRESS)
-        ) {
-            val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
-            // ColorOS QS active tiles use #73E6E6E6 / #7DE6E6E6 over #40CCCCCC (luma ~0.88,
-            // combined alpha ~0.59-0.62) with additive/screen blend, whereas inactive tiles stay
-            // at luma <= 0.48. Turn active buttons solid crisp white like iOS Control Center.
-            val brightFactor = ((luma - 0.62f) / 0.24f).coerceIn(0f, 1f)
-            val alphaFactor = ((rawAlpha - 0.25f) / 0.25f).coerceIn(0f, 1f)
-            val activeStrength = brightFactor * alphaFactor
-            val activeAlpha = 0.96f
-            a = baseAlpha + (activeAlpha - baseAlpha) * activeStrength
-            if (activeStrength > 0.001f) {
-                outR = r + (0.98f - r) * activeStrength
-                outG = g + (0.98f - g) * activeStrength
-                outB = b + (0.99f - b) * activeStrength
+        }
+        // Optional translucent white glass body veil matching the in-app Liquid Glass thickness.
+        // For iOS 27, apply the pixel-calibrated 3-stop Clear / Balanced / Tinted overlay curve.
+        if (whiteVeilEnabled && a < 0.75f) {
+            val veilR: Float
+            val veilG: Float
+            val veilB: Float
+            val veilA: Float
+            if (style == LiquidGlassStyle.IOS27) {
+                val tier = LiquidGlassParams.ios27TintProfile(scale * 0.5f, night, role)
+                veilR = tier.veilR
+                veilG = tier.veilG
+                veilB = tier.veilB
+                veilA = tier.veilAlpha
+            } else if (scale > 0.01f || opticalParams.customTint) {
+                val t = (scale * 0.5f).coerceIn(0f, 1f)
+                val baseVeil = when (role) {
+                    LiquidGlassSurfaceRole.BUTTON,
+                    LiquidGlassSurfaceRole.SLIDER_TRACK,
+                    LiquidGlassSurfaceRole.SLIDER_PROGRESS -> if (night) 0.16f else 0.30f
+                    LiquidGlassSurfaceRole.PANEL -> if (night) 0.13f else 0.25f
+                }
+                veilR = 0.99f
+                veilG = 0.992f
+                veilB = 1.0f
+                veilA = (baseVeil * kotlin.math.sqrt(t.toDouble()).toFloat() * 1.45f).coerceIn(0f, 0.48f)
+            } else {
+                veilR = 0f
+                veilG = 0f
+                veilB = 0f
+                veilA = 0f
             }
-        } else {
-            a = baseAlpha
+            // Manual opacity replaces the inactive surface tint, including the sampled base.
+            // Keep the bright active state above and respect the veil switch.
+            val alpha = opticalParams.resolvedTintAlpha(veilA)
+            if (opticalParams.customTint) return floatArrayOf(veilR, veilG, veilB, alpha)
+            if (alpha > 0.001f) {
+                val combinedA = alpha + a * (1f - alpha)
+                if (combinedA > 0.001f) {
+                    outR = (veilR * alpha + outR * a * (1f - alpha)) / combinedA
+                    outG = (veilG * alpha + outG * a * (1f - alpha)) / combinedA
+                    outB = (veilB * alpha + outB * a * (1f - alpha)) / combinedA
+                    a = combinedA
+                }
+            }
         }
         if (a <= 0.001f) return floatArrayOf(0f, 0f, 0f, 0f)
         return floatArrayOf(outR, outG, outB, a)

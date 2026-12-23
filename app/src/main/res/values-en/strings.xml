@@ -3,8 +3,9 @@
     <string name="app_name">Volume Panel</string>
 
     <!-- Bottom tabs -->
-    <string name="tab_panel">Panel</string>
-    <string name="tab_panel_title">Volume Panel</string>
+    <string name="tab_panel">Features</string>
+    <string name="tab_panel_title">Features</string>
+    <string name="volume_panel_title">Volume Panel</string>
     <string name="tab_shortcuts">Shortcuts</string>
     <string name="tab_shortcuts_title">Shortcut Buttons</string>
     <string name="tab_settings">Settings</string>
@@ -13,10 +14,16 @@
 
     <!-- Sections -->
     <string name="section_material">Material</string>
-    <string name="section_systemui_liquid_glass">SystemUI Liquid Glass</string>
+    <string name="section_systemui_liquid_glass">Liquid Glass</string>
+    <string name="section_liquid_glass_switches">Switches</string>
+    <string name="section_liquid_glass_params">Parameter Adjustments</string>
+    <string name="shade_backdrop_page_title">Notifications &amp; Control Center</string>
     <string name="notification_liquid_glass_title">System Notifications</string>
     <string name="control_center_liquid_glass_title">Control Center</string>
     <string name="lockscreen_liquid_glass_title">Lock Screen</string>
+    <string name="shade_glass_white_veil_title">Translucent White Veil</string>
+    <string name="glass_corner_radius_title">Corner Radius</string>
+    <string name="glass_corner_radius_value">Corner Radius · %1$d dp</string>
     <string name="shade_overlay_tone_title">Backdrop Overlay Tone</string>
     <string name="shade_overlay_opacity_title">Backdrop Overlay Opacity</string>
     <string name="shade_blur_scale_title">Backdrop Blur Strength</string>
@@ -129,4 +136,54 @@
     <string name="dialog_clear_log_title">Clear Diagnostic Logs</string>
     <string name="dialog_clear_log_message">Delete all locally recorded hook diagnostic logs?</string>
     <string name="dialog_clear_log_confirm">Clear</string>
+
+    <!-- Liquid Glass page & Launcher -->
+    <string name="liquid_glass_page_title">Liquid Glass</string>
+    <string name="liquid_glass_preview_headline">Welcome to Apple Park</string>
+    <string name="liquid_glass_preview_subtitle">Cupertino, California</string>
+    <string name="liquid_glass_preview_body">Explore the design and history of Apple Park, and take in its unique natural beauty.</string>
+    <string name="liquid_glass_preview_search">Search</string>
+    <string name="liquid_glass_tint_caption">Clear is more transparent, while Tinted increases opacity to improve contrast for content and controls.</string>
+    <string name="liquid_glass_tint_disabled_by_custom">To link this slider again, reset Tint Opacity in Custom Parameters.</string>
+    <string name="liquid_glass_mode_clear">More Transparent</string>
+    <string name="liquid_glass_mode_balanced">Default</string>
+    <string name="liquid_glass_mode_tinted">More Tinted</string>
+    <string name="launcher_liquid_glass_title">Launcher Liquid Glass</string>
+    <string name="scope_launcher">Launcher</string>
+    <string name="cd_back">Back</string>
+
+    <!-- Liquid Glass Custom Configuration -->
+    <string name="liquid_glass_custom_title">Custom Parameters</string>
+    <string name="liquid_glass_custom_section_presets">Presets</string>
+    <string name="liquid_glass_custom_section_params">Optical Parameters</string>
+    <string name="liquid_glass_custom_style_ios27">iOS 27</string>
+    <string name="liquid_glass_custom_style_ios26">iOS 26</string>
+    <string name="liquid_glass_preset_default">Default</string>
+    <string name="liquid_glass_preset_clear">Clear</string>
+    <string name="liquid_glass_preset_frosted">Frosted</string>
+    <string name="liquid_glass_preset_crystal">Crystal</string>
+    <string name="liquid_glass_preset_custom">Custom</string>
+    <string name="liquid_glass_custom_saved_hint">Saved custom parameters preserved</string>
+    <string name="liquid_glass_param_blur">Blur Radius</string>
+    <string name="liquid_glass_param_refraction">Refraction</string>
+    <string name="liquid_glass_param_bevel">Bevel Width</string>
+    <string name="liquid_glass_param_dispersion">Dispersion</string>
+    <string name="liquid_glass_param_saturation">Saturation</string>
+    <string name="liquid_glass_param_tint_alpha">Tint Opacity</string>
+    <string name="liquid_glass_param_rim">Rim Highlight</string>
+    <string name="liquid_glass_param_rim_width">Rim Width</string>
+    <string name="liquid_glass_param_brightness">Brightness Gain</string>
+    <string name="liquid_glass_param_contrast">Contrast</string>
+    <string name="liquid_glass_param_depth">Depth Effect</string>
+    <string name="liquid_glass_param_bevel_glow">Bevel Glow</string>
+    <string name="liquid_glass_param_corner_radius">Corner radius</string>
+    <string name="liquid_glass_custom_reset">Reset Custom Parameters for Style</string>
+    <string name="liquid_glass_playground_pick_image">Pick an image</string>
+    <string name="liquid_glass_playground_reset">Reset</string>
+    <string name="liquid_glass_playground_toggle_panel">Toggle parameter panel</string>
+    <string name="liquid_glass_save_preset">Save as Preset</string>
+    <string name="liquid_glass_save_preset_title">Save Preset</string>
+    <string name="liquid_glass_save_preset_placeholder">Enter preset name</string>
+    <string name="liquid_glass_save_preset_confirm">Save</string>
+    <string name="liquid_glass_delete_preset">Delete Preset</string>
 </resources>

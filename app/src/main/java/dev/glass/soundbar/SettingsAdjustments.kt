@@ -31,8 +31,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.zeaze.tianyinwallpaper.backdrop.Backdrop
-import com.zeaze.tianyinwallpaper.backdrop.backdrops.rememberCanvasBackdrop
+import dev.liquidglass.backdrop.Backdrop
+import dev.liquidglass.backdrop.backdrops.rememberCanvasBackdrop
 import dev.liquidglass.GlassBackdropProvider
 import dev.liquidglass.GlassDialog
 import dev.liquidglass.GlassDialogAction
@@ -309,6 +309,7 @@ internal fun SettingsSlider(
     title: String,
     value: Float,
     defaultValue: Float = 0.5f,
+    canReset: Boolean = value != defaultValue,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     onReset: () -> Unit,
@@ -317,12 +318,12 @@ internal fun SettingsSlider(
     Column(verticalArrangement = Arrangement.spacedBy((-8).dp)) {
         Ios27ListRow(title = title, trailing = {
             Text(
-                text = stringResource(if (value == defaultValue) R.string.slider_default else R.string.slider_reset),
+                text = stringResource(if (!canReset) R.string.slider_default else R.string.slider_reset),
                 style = Ios27Tokens.Type.Body,
-                color = if (value == defaultValue) colors.secondaryLabel else colors.accent,
+                color = if (!canReset) colors.secondaryLabel else colors.accent,
                 modifier = Modifier.ios27PressedClickable(
                     shape = RectangleShape,
-                    enabled = value != defaultValue,
+                    enabled = canReset,
                     onClick = onReset,
                 ),
             )

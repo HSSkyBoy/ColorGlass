@@ -32,11 +32,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.zeaze.tianyinwallpaper.backdrop.Backdrop
-import com.zeaze.tianyinwallpaper.backdrop.backdrops.rememberLayerBackdrop
+import dev.liquidglass.backdrop.Backdrop
+import dev.liquidglass.backdrop.backdrops.rememberLayerBackdrop
 import dev.liquidglass.GlassBackdropProvider
 import dev.liquidglass.GlassButton
-import com.zeaze.tianyinwallpaper.catalog.components.LiquidButtonStyle
+import dev.liquidglass.GlassStandard
+import dev.liquidglass.catalog.components.LiquidButtonStyle
+import dev.liquidglass.rendering.rememberTransformAwareBackdrop
 import dev.liquidglass.ios27.Ios27ListRow
 import dev.liquidglass.ios27.Ios27ListSection
 import dev.liquidglass.ios27.Ios27PageContent
@@ -45,11 +47,6 @@ import dev.glass.soundbar.SettingsModalLayer as LiquidDialogLayer
 import dev.liquidglass.GlassSheetSpec
 import dev.liquidglass.ios27.LocalIos27PageColors
 import dev.liquidglass.ios27.ios27AndroidPane
-
-private val InspectorToolbarStyle = LiquidButtonStyle(
-    height = 44.dp, horizontalPadding = 0.dp, contentSpacing = 0.dp,
-    blurRadius = 6.dp, lensRadiusX = 30.dp, lensRadiusY = 21.dp,
-)
 
 private const val InspectorGroupAlpha = 0.56f
 
@@ -148,13 +145,21 @@ internal fun SettingsInspector(
                     Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             } else {
+                val buttonBackdrop = rememberTransformAwareBackdrop(sheetBackdrop)
+                val optical = LocalGlassOpticalState.current
+                val baseStyle = if (LocalSettingsAppearance.current.material.toGlassStandard() == GlassStandard.Ios26) {
+                    LiquidButtonStyle.Default.copy(preserveBackdropColors = true)
+                } else {
+                    LiquidButtonStyle.Default
+                }
+                val buttonStyle = optical.buttonStyle(baseStyle)
                 GlassButton(
                     onClick = onDismiss,
-                    backdrop = sheetBackdrop,
+                    backdrop = buttonBackdrop,
                     modifier = Modifier.align(Alignment.TopEnd).offset(x = (-16).dp, y = 16.dp).size(44.dp)
                         .semantics { contentDescription = "完成" },
                     tint = colors.accent,
-                    style = InspectorToolbarStyle,
+                    style = buttonStyle,
                     height = 44.dp,
                     contentPadding = PaddingValues(0.dp),
                 ) {

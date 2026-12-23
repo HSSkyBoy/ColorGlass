@@ -178,7 +178,13 @@ internal fun NativeSettingsSwitch(title: String, checked: Boolean, onChange: (Bo
 }
 
 @Composable
-internal fun NativeSettingsSlider(title: String, value: Float, onChange: (Float) -> Unit, onFinished: () -> Unit) {
+internal fun NativeSettingsSlider(
+    title: String,
+    value: Float,
+    onChange: (Float) -> Unit,
+    onFinished: () -> Unit,
+    enabled: Boolean = true,
+) {
     val session = LocalSettingsAppearance.current.native!!
     val change = rememberUpdatedState(onChange)
     val finished = rememberUpdatedState(onFinished)
@@ -187,7 +193,10 @@ internal fun NativeSettingsSlider(title: String, value: Float, onChange: (Float)
         .padding(horizontal = Ios27Tokens.RowPadding.dp).heightIn(min = 52.dp), create = {
         session.createSlider(1000, progress, { change.value(it / 1000f) }, { finished.value() })
             .onSuccess { it.contentDescription = title }
-    }, update = { session.updateSlider(it, progress) })
+    }, update = {
+        it.isEnabled = enabled
+        session.updateSlider(it, progress)
+    })
 }
 
 @Composable

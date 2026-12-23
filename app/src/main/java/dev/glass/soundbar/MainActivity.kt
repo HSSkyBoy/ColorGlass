@@ -14,6 +14,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.MaterialTheme
+import androidx.compose.material.darkColors
+import androidx.compose.material.lightColors
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -23,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -38,6 +43,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,8 +52,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.liquidglass.GlassBackdropProvider
 import dev.liquidglass.GlassMenuAction
 import dev.liquidglass.GlassMenuMaterialScope
+import dev.liquidglass.GlassMenuOpticalParams
 import dev.liquidglass.GlassMorphMenu
 import dev.liquidglass.GlassTheme
+import dev.liquidglass.catalog.components.LiquidButtonStyle
 import dev.liquidglass.currentGlassHighlight
 import dev.liquidglass.ios27.Ios27ListTypography
 import dev.liquidglass.ios27.Ios27PageContent
@@ -91,27 +99,18 @@ private fun ActivationPage(activity: MainActivity) {
     var settings by remember { mutableStateOf(PanelSettings.local(context)) }
     var launcherVisible by remember { mutableStateOf(LauncherIcon.isVisible(context)) }
     var logSizeBytes by remember { mutableLongStateOf(PanelSettings.debugLogSizeBytes(context)) }
-    var panelAdjustment by rememberSaveable { mutableStateOf(PanelAdjustment.TONE) }
-    var panelInspectorVisible by rememberSaveable { mutableStateOf(false) }
     var logInspectorVisible by rememberSaveable { mutableStateOf(false) }
     var restartConfirmVisible by remember { mutableStateOf(false) }
     var resetConfirmVisible by remember { mutableStateOf(false) }
     var clearLogConfirmVisible by remember { mutableStateOf(false) }
     var popupTarget by remember { mutableStateOf<MaterialPopupTarget?>(null) }
     var popupMounted by remember { mutableStateOf(false) }
-    var lastPopupTarget by remember { mutableStateOf(MaterialPopupTarget.PANEL) }
-    if (popupTarget != null) lastPopupTarget = popupTarget!!
-    var panelAnchorRect by remember { mutableStateOf(Rect.Zero) }
     var settingsAnchorRect by remember { mutableStateOf(Rect.Zero) }
-    var panelAnchorView by remember { mutableStateOf<View?>(null) }
     var settingsAnchorView by remember { mutableStateOf<View?>(null) }
     var modalOrigin by remember { mutableStateOf(Offset.Zero) }
-    var iconColorStream by rememberSaveable { mutableIntStateOf(0) }
-    var iconColorVisible by rememberSaveable { mutableStateOf(false) }
-    var iconColorRequest by rememberSaveable { mutableIntStateOf(0) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val activeTab = tab.coerceIn(0, SettingsTab.entries.lastIndex)
     val panelScroll = rememberScrollState()
-    val shortcutsScroll = rememberScrollState()
     val settingsScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val selectTab = rememberUpdatedState<(Int) -> Unit> { index ->
@@ -130,6 +129,16 @@ private fun ActivationPage(activity: MainActivity) {
     fun saveSettings(value: PanelSettings) {
         settings = value
         PanelSettings.save(context, value)
+    }
+    LaunchedEffect(appearance.material) {
+        if (settings.materialStyle() != appearance.material) {
+            saveSettings(settings.withMaterialStyle(appearance.material))
+        }
+    }
+    DisposableEffect(Unit) {
+        val listener: () -> Unit = { settings = PanelSettings.local(context) }
+        PanelSettings.addLocalListener(listener)
+        onDispose { PanelSettings.removeLocalListener(listener) }
     }
 
     val saveLogLauncher = rememberLauncherForActivityResult(
@@ -203,6 +212,7 @@ private fun ActivationPage(activity: MainActivity) {
 
     LaunchedEffect(Unit) {
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            settings = PanelSettings.local(context)
             while (true) {
                 active = ActivationStatus.isReady()
                 scopeSnapshot = ActivationStatus.scopeSnapshot()
@@ -215,39 +225,12 @@ private fun ActivationPage(activity: MainActivity) {
     SettingsPageTheme(dark) {
         ConfigureSoundbarSystemBars(activity, dark)
         SettingsPageScaffold(
-            scrollState = when (tab) {
-                0 -> panelScroll
-                1 -> shortcutsScroll
-                else -> settingsScroll
-            },
+            scrollState = if (activeTab == 0) panelScroll else settingsScroll,
             dark = dark,
             onRestart = { restartConfirmVisible = true },
-            selectedTabIndex = tab,
+            selectedTabIndex = activeTab,
             onTabSelected = onTabSelected,
             modalContent = { backdrop ->
-                SettingsInspector(
-                    title = stringResource(panelAdjustment.titleRes),
-                    visible = panelInspectorVisible,
-                    dark = dark,
-                    backdrop = backdrop,
-                    onDismiss = { panelInspectorVisible = false },
-                ) {
-                    androidx.compose.runtime.key(panelAdjustment) {
-                        PanelAdjustmentControls(panelAdjustment, settings, ::saveSettings)
-                    }
-                }
-                androidx.compose.runtime.key(iconColorRequest) {
-                    val stream = VolumeIconStream.entries[iconColorStream]
-                    VolumeIconColorPicker(
-                        visible = iconColorVisible,
-                        stream = stream,
-                        initialColor = stream.color(settings),
-                        dark = dark,
-                        backdrop = backdrop,
-                        onSave = { saveSettings(stream.withColor(settings, it)) },
-                        onDismiss = { iconColorVisible = false },
-                    )
-                }
                 HookLogInspector(
                     visible = logInspectorVisible,
                     priority = settings.hookLogLevel,
@@ -312,33 +295,21 @@ private fun ActivationPage(activity: MainActivity) {
                     },
                 )
                 Box(Modifier.fillMaxSize().onGloballyPositioned { modalOrigin = it.positionInWindow() }) {
-                    val target = lastPopupTarget
-                    val targetMaterial = when (target) {
-                        MaterialPopupTarget.PANEL -> settings.materialStyle()
-                        MaterialPopupTarget.SETTINGS -> appearance.material
-                    }
+                    val targetMaterial = appearance.material
                     val onSelectMaterial: (MaterialStyle) -> Unit = { style ->
-                        when (target) {
-                            MaterialPopupTarget.PANEL -> saveSettings(settings.withMaterialStyle(style))
-                            MaterialPopupTarget.SETTINGS -> appearance.onMaterialChange(style)
-                        }
+                        appearance.onMaterialChange(style)
+                        saveSettings(settings.withMaterialStyle(style))
                     }
                     if (appearance.native != null) {
                         NativeMaterialPopupMenu(
                             expanded = popupTarget != null,
-                            anchorView = when (target) {
-                                MaterialPopupTarget.PANEL -> panelAnchorView
-                                MaterialPopupTarget.SETTINGS -> settingsAnchorView
-                            },
+                            anchorView = settingsAnchorView,
                             selected = targetMaterial,
                             onSelect = onSelectMaterial,
                             onDismissRequest = { popupTarget = null },
                         )
                     } else {
-                        val anchorWindow = when (target) {
-                            MaterialPopupTarget.PANEL -> panelAnchorRect
-                            MaterialPopupTarget.SETTINGS -> settingsAnchorRect
-                        }
+                        val anchorWindow = settingsAnchorRect
                         val actions = MaterialStyle.entries.map { candidate ->
                             GlassMenuAction(
                                 text = candidate.title,
@@ -350,8 +321,9 @@ private fun ActivationPage(activity: MainActivity) {
                             )
                         }
                         val colors = LocalIos27PageColors.current
+                        val optical = LocalGlassOpticalState.current
                         GlassBackdropProvider(backdrop) {
-                            GlassMenuMaterialScope {
+                            GlassMenuMaterialScope(opticalParams = optical.menuOpticalParams(dark)) {
                                 GlassMorphMenu(
                                     expanded = popupTarget != null && anchorWindow != Rect.Zero,
                                     anchor = anchorWindow.translate(-modalOrigin),
@@ -369,46 +341,19 @@ private fun ActivationPage(activity: MainActivity) {
                 }
             },
         ) { topPadding ->
-            SettingsTabPageTransition(tab, Modifier.fillMaxSize()) { page ->
+            SettingsTabPageTransition(activeTab, Modifier.fillMaxSize()) { page ->
                 Ios27PageContent(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(
-                            when (page) {
-                                0 -> panelScroll
-                                1 -> shortcutsScroll
-                                else -> settingsScroll
-                            },
-                        )
+                        .verticalScroll(if (page == 0) panelScroll else settingsScroll)
                         .padding(top = topPadding, bottom = 108.dp),
                 ) {
                     Ios27PageHeader(stringResource(SettingsTab.entries[page].titleRes), compact = false)
                     when (page) {
                         0 -> PanelTabContent(
                             settings = settings,
-                            lifecycle = activity.lifecycle,
-                            hideMaterialValue = appearance.native == null && popupMounted && lastPopupTarget == MaterialPopupTarget.PANEL,
-                            onChange = ::saveSettings,
-                            onMaterialAnchorRect = { panelAnchorRect = it },
-                            onMaterialAnchorView = { panelAnchorView = it },
-                            onMaterialAnchorViewRelease = { if (panelAnchorView === it) panelAnchorView = null },
-                            onOpenMaterialMenu = {
-                                if (appearance.native == null && panelAnchorRect != Rect.Zero) popupMounted = true
-                                popupTarget = MaterialPopupTarget.PANEL
-                            },
-                            onOpenAdjustment = { adjustment ->
-                                panelAdjustment = adjustment
-                                panelInspectorVisible = true
-                            },
-                            onOpenIconColor = { stream ->
-                                iconColorStream = stream.ordinal
-                                iconColorRequest++
-                                iconColorVisible = true
-                            },
-                        )
-                        1 -> ShortcutsTabContent(
-                            settings = settings,
-                            onChange = ::saveSettings,
+                            onOpenVolumePanel = { activity.startActivity(VolumePanelActivity.createIntent(activity)) },
+                            onOpenSystemUiGlass = { activity.startActivity(SystemUiGlassActivity.createIntent(activity)) },
                         )
                         else -> SettingsTabContent(
                             settings = settings,
@@ -417,7 +362,7 @@ private fun ActivationPage(activity: MainActivity) {
                             launcherVisible = launcherVisible,
                             logSizeBytes = logSizeBytes,
                             settingsMaterial = appearance.material,
-                            hideMaterialValue = appearance.native == null && popupMounted && lastPopupTarget == MaterialPopupTarget.SETTINGS,
+                            hideMaterialValue = appearance.native == null && popupMounted,
                             onChange = ::saveSettings,
                             onRequestScope = {
                                 ActivationStatus.requestGameScope(context) { error ->
@@ -439,6 +384,7 @@ private fun ActivationPage(activity: MainActivity) {
                                 if (appearance.native == null && settingsAnchorRect != Rect.Zero) popupMounted = true
                                 popupTarget = MaterialPopupTarget.SETTINGS
                             },
+                            onOpenLiquidGlass = { activity.startActivity(LiquidGlassActivity.createIntent(activity)) },
                             onExportConfig = { exportConfigLauncher.launch("soundbar-config.json") },
                             onImportConfig = { importConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                             onRequestResetAll = { resetConfirmVisible = true },
@@ -454,18 +400,113 @@ private fun ActivationPage(activity: MainActivity) {
     }
 }
 
+internal data class InAppGlassOpticalState(
+    val style: LiquidGlassStyle = LiquidGlassStyle.IOS27,
+    val params: GlassOpticalParams = GlassOpticalParams.DEFAULT,
+    val tintLevel: Float = PanelSettings.DEFAULT_TINT_OPACITY,
+    val whiteVeil: Boolean = true,
+) {
+    fun buttonStyle(base: LiquidButtonStyle = LiquidButtonStyle.Default): LiquidButtonStyle {
+        return base.copy(
+            blurRadius = params.resolveBlur(style, tintLevel).previewBlurDp.dp,
+            lensRadiusX = (base.lensRadiusX.value * params.bevelScale).coerceIn(2f, 32f).dp,
+            lensRadiusY = (base.lensRadiusY.value * params.refractionScale).coerceIn(0f, 48f).dp,
+        )
+    }
+
+    fun previewGroupStyle(): LiquidButtonStyle {
+        if (style != LiquidGlassStyle.IOS27) return buttonStyle()
+        // LiquidGlass 3.0.0's fusion shader reads X as refraction and Y as bevel.
+        // Preserve the previous 19.2 dp shift and 12 dp effective bevel at default settings.
+        return LiquidButtonStyle.Default.copy(
+            blurRadius = params.resolveBlur(style, tintLevel).previewBlurDp.dp,
+            lensRadiusX = (19.2f * params.refractionScale).dp,
+            lensRadiusY = (12f * params.bevelScale / GlassOpticalParams.DEFAULT.bevelScale).dp,
+        )
+    }
+
+    fun menuOpticalParams(dark: Boolean): GlassMenuOpticalParams {
+        val tier = if (style == LiquidGlassStyle.IOS27) {
+            LiquidGlassParams.ios27TintProfile(tintLevel, dark, LiquidGlassSurfaceRole.PANEL)
+        } else {
+            null
+        }
+        val defaultMenuAlpha = if (dark) 0.63f else 0.54f
+        val targetAlpha = params.resolvedTintAlpha(tier?.veilAlpha ?: defaultMenuAlpha * (2f * tintLevel))
+        val tintMult = (targetAlpha / defaultMenuAlpha).coerceIn(0f, 1.8f)
+        return GlassMenuOpticalParams(
+            blurScale = params.resolveBlur(style, tintLevel).blurMultiplier,
+            tintAlphaScale = tintMult,
+            refractionScale = params.refractionScale.coerceIn(0f, 2f),
+            bevelScale = params.bevelScale.coerceIn(0.3f, 3f),
+        )
+    }
+
+    fun tabBarSurfaceColor(dark: Boolean): Color {
+        val surface = surfaceColor(dark)
+        if (style != LiquidGlassStyle.IOS27 || !whiteVeil) return surface
+        // The preview's gray veil is calibrated for a beige card. Keep the bar
+        // neutral on the grouped page, including its separate restart button.
+        val tint = if (dark) Color(0xFF121212) else Color.White
+        return tint.copy(alpha = surface.alpha)
+    }
+
+    fun surfaceColor(dark: Boolean, backdropLuma: Float = 1f): Color {
+        if (!whiteVeil) return Color.Transparent
+        return if (style == LiquidGlassStyle.IOS27) {
+            val tier = LiquidGlassParams.ios27TintProfile(tintLevel, dark, LiquidGlassSurfaceRole.BUTTON)
+            val alpha = params.resolvedTintAlpha(tier.alphaForBackdrop(backdropLuma))
+            Color(tier.veilR, tier.veilG, tier.veilB, alpha.coerceIn(0f, 0.95f))
+        } else {
+            val baseAlpha = if (dark) 0.14f else 0.22f
+            val alpha = params.resolvedTintAlpha(baseAlpha * (2f * tintLevel))
+            if (dark) Color(0.24f, 0.26f, 0.30f, alpha) else Color(1f, 1f, 1f, alpha)
+        }
+    }
+}
+
+internal val LocalGlassOpticalState = compositionLocalOf { InAppGlassOpticalState() }
+
 @Composable
 internal fun SettingsPageTheme(dark: Boolean, content: @Composable () -> Unit) {
-    Ios27PageTheme(darkTheme = dark, surface = Ios27PageSurface.Grouped) {
-        val colors = LocalIos27PageColors.current
-        val standard = LocalSettingsAppearance.current.material.toGlassStandard()
-        GlassTheme(
-            standard = standard,
-            darkTheme = dark,
-            accentColor = colors.accent,
-            backgroundColor = colors.page,
-            content = content,
+    val context = LocalContext.current
+    val sliderBlue = if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+    var settingsRevision by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        val listener: () -> Unit = { settingsRevision += 1 }
+        PanelSettings.addLocalListener(listener)
+        onDispose { PanelSettings.removeLocalListener(listener) }
+    }
+    val appearance = LocalSettingsAppearance.current
+    val activeStyle = when (appearance.material) {
+        MaterialStyle.IOS_26 -> LiquidGlassStyle.IOS26
+        else -> LiquidGlassStyle.IOS27
+    }
+    val opticalState = remember(settingsRevision, activeStyle) {
+        val s = PanelSettings.local(context)
+        InAppGlassOpticalState(
+            style = activeStyle,
+            params = s.effectiveOpticalParams(activeStyle),
+            tintLevel = s.shadeOverlayOpacity,
+            whiteVeil = s.shadeGlassWhiteVeil,
         )
+    }
+    MaterialTheme(
+        colors = if (dark) darkColors(primary = sliderBlue) else lightColors(primary = sliderBlue),
+    ) {
+        Ios27PageTheme(darkTheme = dark, surface = Ios27PageSurface.Grouped) {
+            val colors = LocalIos27PageColors.current
+            val standard = appearance.material.toGlassStandard()
+            CompositionLocalProvider(LocalGlassOpticalState provides opticalState) {
+                GlassTheme(
+                    standard = standard,
+                    darkTheme = dark,
+                    accentColor = colors.accent,
+                    backgroundColor = colors.page,
+                    content = content,
+                )
+            }
+        }
     }
 }
 

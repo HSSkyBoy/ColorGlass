@@ -20,11 +20,15 @@ internal object PanelSettingsJson {
         "dispersion",
         "native_panel_opacity", "native_slider_opacity",
         "liquid_panel_opacity", "liquid_slider_opacity",
-        "notification_liquid_glass", "control_center_liquid_glass", "lockscreen_liquid_glass",
-        "shade_overlay_tone", "shade_overlay_opacity", "shade_blur_scale",
+        "notification_liquid_glass", "control_center_liquid_glass", "lockscreen_liquid_glass", "launcher_liquid_glass",
+        "shade_overlay_tone", "shade_overlay_opacity", "shade_blur_scale", "shade_glass_white_veil",
+        "shade_backdrop_opacity", "glass_corner_radius_dp",
+        "ios26_preset", "ios26_custom_params", "ios27_preset", "ios27_custom_params",
+        "ios26_saved_presets", "ios27_saved_presets",
     )
 
     private val intKeys = setOf(
+        "glass_corner_radius_dp",
         "headset_modes", "hook_log_level",
         "media_icon_color", "ringer_icon_color", "alarm_icon_color",
         "notification_icon_color", "call_icon_color",
@@ -78,9 +82,19 @@ internal object PanelSettingsJson {
             "notification_liquid_glass" to settings.notificationLiquidGlass,
             "control_center_liquid_glass" to settings.controlCenterLiquidGlass,
             "lockscreen_liquid_glass" to settings.lockscreenLiquidGlass,
+            "launcher_liquid_glass" to settings.launcherLiquidGlass,
             "shade_overlay_tone" to settings.shadeOverlayTone,
             "shade_overlay_opacity" to settings.shadeOverlayOpacity,
             "shade_blur_scale" to settings.shadeBlurScale,
+            "shade_glass_white_veil" to settings.shadeGlassWhiteVeil,
+            "shade_backdrop_opacity" to settings.shadeBackdropOpacity,
+            "glass_corner_radius_dp" to settings.glassCornerRadiusDp,
+            "ios26_preset" to settings.ios26Preset,
+            "ios26_custom_params" to settings.ios26CustomParams,
+            "ios27_preset" to settings.ios27Preset,
+            "ios27_custom_params" to settings.ios27CustomParams,
+            "ios26_saved_presets" to settings.ios26SavedPresets,
+            "ios27_saved_presets" to settings.ios27SavedPresets,
         )
         return buildString {
             append("{\n")

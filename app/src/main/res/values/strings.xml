@@ -3,8 +3,9 @@
     <string name="app_name">音量面板</string>
 
     <!-- Bottom tabs -->
-    <string name="tab_panel">面板</string>
-    <string name="tab_panel_title">音量面板</string>
+    <string name="tab_panel">功能</string>
+    <string name="tab_panel_title">功能</string>
+    <string name="volume_panel_title">音量面板</string>
     <string name="tab_shortcuts">快捷</string>
     <string name="tab_shortcuts_title">快捷按钮</string>
     <string name="tab_settings">设置</string>
@@ -13,10 +14,16 @@
 
     <!-- Sections -->
     <string name="section_material">材质</string>
-    <string name="section_systemui_liquid_glass">系统界面液态玻璃</string>
+    <string name="section_systemui_liquid_glass">液态玻璃</string>
+    <string name="section_liquid_glass_switches">开关</string>
+    <string name="section_liquid_glass_params">参数调整</string>
+    <string name="shade_backdrop_page_title">通知和控制中心</string>
     <string name="notification_liquid_glass_title">系统通知</string>
     <string name="control_center_liquid_glass_title">控制中心</string>
     <string name="lockscreen_liquid_glass_title">锁屏界面</string>
+    <string name="shade_glass_white_veil_title">玻璃透明白底</string>
+    <string name="glass_corner_radius_title">统一圆角半径</string>
+    <string name="glass_corner_radius_value">统一圆角半径 · %1$d dp</string>
     <string name="shade_overlay_tone_title">背景叠加色深浅</string>
     <string name="shade_overlay_opacity_title">背景叠加色透明度</string>
     <string name="shade_blur_scale_title">背景模糊程度</string>
@@ -129,4 +136,54 @@
     <string name="dialog_clear_log_title">清空诊断日志</string>
     <string name="dialog_clear_log_message">将删除已记录的本地 Hook 诊断日志，是否继续？</string>
     <string name="dialog_clear_log_confirm">清空</string>
+
+    <!-- Liquid Glass page & Launcher -->
+    <string name="liquid_glass_page_title">Liquid Glass</string>
+    <string name="liquid_glass_preview_headline">欢迎来到 Apple Park</string>
+    <string name="liquid_glass_preview_subtitle">加利福尼亚，库比蒂诺</string>
+    <string name="liquid_glass_preview_body">了解 Apple Park 的设计与历史，领略其独特的自然之美。</string>
+    <string name="liquid_glass_preview_search">搜索</string>
+    <string name="liquid_glass_tint_caption">“透明”更通透，“色调”可增加不透明度，提升内容和控制项的对比度。</string>
+    <string name="liquid_glass_tint_disabled_by_custom">已自定义叠加不透明度。在“自定义参数”中重置“叠加不透明度”即可恢复联动。</string>
+    <string name="liquid_glass_mode_clear">更透明</string>
+    <string name="liquid_glass_mode_balanced">默认</string>
+    <string name="liquid_glass_mode_tinted">色调更深</string>
+    <string name="launcher_liquid_glass_title">桌面液态玻璃</string>
+    <string name="scope_launcher">桌面</string>
+    <string name="cd_back">返回</string>
+
+    <!-- Liquid Glass Custom Configuration -->
+    <string name="liquid_glass_custom_title">自定义参数</string>
+    <string name="liquid_glass_custom_section_presets">预设</string>
+    <string name="liquid_glass_custom_section_params">光学参数</string>
+    <string name="liquid_glass_custom_style_ios27">iOS 27</string>
+    <string name="liquid_glass_custom_style_ios26">iOS 26</string>
+    <string name="liquid_glass_preset_default">默认</string>
+    <string name="liquid_glass_preset_clear">清透</string>
+    <string name="liquid_glass_preset_frosted">磨砂</string>
+    <string name="liquid_glass_preset_crystal">水晶</string>
+    <string name="liquid_glass_preset_custom">自定义</string>
+    <string name="liquid_glass_custom_saved_hint">已保留自定义参数</string>
+    <string name="liquid_glass_param_blur">模糊程度</string>
+    <string name="liquid_glass_param_refraction">折射强度</string>
+    <string name="liquid_glass_param_bevel">斜面宽度</string>
+    <string name="liquid_glass_param_dispersion">色散强度</string>
+    <string name="liquid_glass_param_saturation">饱和度</string>
+    <string name="liquid_glass_param_tint_alpha">叠加不透明度</string>
+    <string name="liquid_glass_param_rim">边缘高光</string>
+    <string name="liquid_glass_param_rim_width">描边宽度</string>
+    <string name="liquid_glass_param_brightness">亮度增益</string>
+    <string name="liquid_glass_param_contrast">对比度</string>
+    <string name="liquid_glass_param_depth">深度折射</string>
+    <string name="liquid_glass_param_bevel_glow">斜面柔光</string>
+    <string name="liquid_glass_param_corner_radius">圆角大小</string>
+    <string name="liquid_glass_custom_reset">重置当前风格自定义参数</string>
+    <string name="liquid_glass_playground_pick_image">选择背景图</string>
+    <string name="liquid_glass_playground_reset">重置</string>
+    <string name="liquid_glass_playground_toggle_panel">展开或收起参数面板</string>
+    <string name="liquid_glass_save_preset">保存为预设</string>
+    <string name="liquid_glass_save_preset_title">保存预设</string>
+    <string name="liquid_glass_save_preset_placeholder">输入预设名称</string>
+    <string name="liquid_glass_save_preset_confirm">保存</string>
+    <string name="liquid_glass_delete_preset">删除预设</string>
 </resources>
