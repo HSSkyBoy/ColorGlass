@@ -45,6 +45,7 @@ internal enum class SettingsTab(
     @param:StringRes val titleRes: Int,
     private val glyphProvider: () -> GlassGlyph,
 ) {
+    HOME(R.string.tab_home, R.string.tab_home_title, { GlassGlyphs.dashboard }),
     PANEL(R.string.tab_panel, R.string.tab_panel_title, { GlassGlyphs.sliders }),
     SETTINGS(R.string.tab_settings, R.string.tab_settings_title, { GlassGlyphs.settings }),
     ;

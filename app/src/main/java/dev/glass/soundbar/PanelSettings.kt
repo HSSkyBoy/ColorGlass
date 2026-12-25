@@ -43,6 +43,18 @@ internal enum class LiquidGlassStyle(val key: String, val title: String) {
     }
 }
 
+internal enum class GlassBlurFps(val fps: Int, val postEffectFrequency: Int) {
+    STATIC(0, -1),
+    FPS_30(30, 4),
+    FPS_60(60, 2),
+    FPS_120(120, 1);
+
+    companion object {
+        fun fromFps(fps: Int): GlassBlurFps =
+            entries.firstOrNull { it.fps == fps } ?: FPS_60
+    }
+}
+
 internal data class PanelSettings(
     val enabled: Boolean = true,
     val size: Float = 1f,
@@ -87,6 +99,9 @@ internal data class PanelSettings(
     val liquidPanelOpacity: Float = DEFAULT_TINT_OPACITY,
     val liquidSliderOpacity: Float = DEFAULT_TINT_OPACITY,
     val notificationLiquidGlass: Boolean = false,
+    val headsUpLiquidGlass: Boolean = false,
+    val fluidCloudLiquidGlass: Boolean = false,
+    val fluidCloudTopGradient: Boolean = true,
     val controlCenterLiquidGlass: Boolean = false,
     val lockscreenLiquidGlass: Boolean = false,
     val launcherLiquidGlass: Boolean = false,
@@ -97,6 +112,7 @@ internal data class PanelSettings(
     // Older builds also used the glass tint slider for the full-screen backdrop.
     val shadeBackdropOpacity: Float = DEFAULT_TINT_OPACITY,
     val glassCornerRadiusDp: Int = 0, // Zero keeps each surface's default radius.
+    val glassBlurFps: Int = 60,
     val ios26Preset: String = GlassOpticalPreset.DEFAULT.key,
     val ios26CustomParams: String = "",
     val ios27Preset: String = GlassOpticalPreset.DEFAULT.key,
@@ -141,14 +157,10 @@ internal data class PanelSettings(
         return GlassOpticalParams.DEFAULT
     }
 
-    // Moving the outer slider resumes automatic blur. Keep manual settings until
-    // that explicit interaction and never modify the contents of a named preset.
+    // Ignore late slider callbacks while either parameter is controlled manually.
     fun withOuterTintLevel(level: Float): PanelSettings {
-        val updated = copy(shadeOverlayOpacity = level.coerceIn(0f, 1f))
-        if (glassStyle != LiquidGlassStyle.IOS27) return updated
-        val params = presetOpticalParams(glassStyle)
-        if (!params.customBlur || params.customTint) return updated
-        return updated.withCustomOpticalParams(glassStyle, params.resetBlur())
+        if (presetOpticalParams(glassStyle).overridesOuterTintSlider) return this
+        return copy(shadeOverlayOpacity = level.coerceIn(0f, 1f))
     }
 
     fun activeOpticalPresetLabel(
@@ -280,6 +292,7 @@ internal data class PanelSettings(
             remoteCache = null
         }
         private var lastRead: PanelSettings? = null
+        @Volatile private var lastProviderReadUptimeMs: Long = 0L
         private val localListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
         fun addLocalListener(listener: () -> Unit) {
@@ -308,6 +321,12 @@ internal data class PanelSettings(
                         return remember(context, it)
                     }
             }
+            val cached = lastRead
+            val now = android.os.SystemClock.uptimeMillis()
+            if (cached != null && now - lastProviderReadUptimeMs < 500L) {
+                return cached
+            }
+            lastProviderReadUptimeMs = now
             val providerValue = runCatching {
                 context.contentResolver.query(uri, null, null, null, null)?.use { c ->
                     if (c.moveToFirst()) PanelSettings(
@@ -349,6 +368,9 @@ internal data class PanelSettings(
                         c.getColumnIndex("liquid_panel_opacity").let { if (it >= 0) c.getFloat(it).coerceIn(0f, 1f) else DEFAULT_TINT_OPACITY },
                         c.getColumnIndex("liquid_slider_opacity").let { if (it >= 0) c.getFloat(it).coerceIn(0f, 1f) else DEFAULT_TINT_OPACITY },
                         c.getColumnIndex("notification_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
+                        c.getColumnIndex("heads_up_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
+                        c.getColumnIndex("fluid_cloud_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
+                        c.getColumnIndex("fluid_cloud_top_gradient").let { it < 0 || c.getInt(it) != 0 },
                         c.getColumnIndex("control_center_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
                         c.getColumnIndex("lockscreen_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
                         c.getColumnIndex("launcher_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
@@ -358,6 +380,7 @@ internal data class PanelSettings(
                         c.getColumnIndex("shade_glass_white_veil").let { it < 0 || c.getInt(it) != 0 },
                         c.getColumnIndex("shade_backdrop_opacity").let { if (it >= 0) c.getFloat(it).coerceIn(0f, 1f) else DEFAULT_TINT_OPACITY },
                         c.getColumnIndex("glass_corner_radius_dp").let { if (it >= 0) c.getInt(it).coerceIn(0, MAX_GLASS_RADIUS_DP) else 0 },
+                        c.getColumnIndex("glass_blur_fps").let { if (it >= 0) GlassBlurFps.fromFps(c.getInt(it)).fps else 60 },
                         c.getColumnIndex("ios26_preset").let { if (it >= 0) GlassOpticalPreset.normalizeKey(c.getString(it)) else GlassOpticalPreset.DEFAULT.key },
                         c.getColumnIndex("ios26_custom_params").let { if (it >= 0) c.getString(it) ?: "" else "" },
                         c.getColumnIndex("ios27_preset").let { if (it >= 0) GlassOpticalPreset.normalizeKey(c.getString(it)) else GlassOpticalPreset.DEFAULT.key },
@@ -421,6 +444,9 @@ internal data class PanelSettings(
             (p["liquid_panel_opacity"] as? Float ?: DEFAULT_TINT_OPACITY).coerceIn(0f, 1f),
             (p["liquid_slider_opacity"] as? Float ?: DEFAULT_TINT_OPACITY).coerceIn(0f, 1f),
             p["notification_liquid_glass"] as? Boolean ?: false,
+            p["heads_up_liquid_glass"] as? Boolean ?: false,
+            p["fluid_cloud_liquid_glass"] as? Boolean ?: false,
+            p["fluid_cloud_top_gradient"] as? Boolean ?: true,
             p["control_center_liquid_glass"] as? Boolean ?: false,
             p["lockscreen_liquid_glass"] as? Boolean ?: false,
             p["launcher_liquid_glass"] as? Boolean ?: false,
@@ -430,6 +456,7 @@ internal data class PanelSettings(
             p["shade_glass_white_veil"] as? Boolean ?: true,
             (p["shade_backdrop_opacity"] as? Float ?: DEFAULT_TINT_OPACITY).coerceIn(0f, 1f),
             (p["glass_corner_radius_dp"] as? Int ?: 0).coerceIn(0, MAX_GLASS_RADIUS_DP),
+            GlassBlurFps.fromFps(p["glass_blur_fps"] as? Int ?: 60).fps,
             GlassOpticalPreset.normalizeKey(p["ios26_preset"] as? String),
             p["ios26_custom_params"] as? String ?: "",
             GlassOpticalPreset.normalizeKey(p["ios27_preset"] as? String),
@@ -487,6 +514,9 @@ internal data class PanelSettings(
                 .putFloat("liquid_panel_opacity", settings.liquidPanelOpacity.coerceIn(0f, 1f))
                 .putFloat("liquid_slider_opacity", settings.liquidSliderOpacity.coerceIn(0f, 1f))
                 .putBoolean("notification_liquid_glass", settings.notificationLiquidGlass)
+                .putBoolean("heads_up_liquid_glass", settings.headsUpLiquidGlass)
+                .putBoolean("fluid_cloud_liquid_glass", settings.fluidCloudLiquidGlass)
+                .putBoolean("fluid_cloud_top_gradient", settings.fluidCloudTopGradient)
                 .putBoolean("control_center_liquid_glass", settings.controlCenterLiquidGlass)
                 .putBoolean("lockscreen_liquid_glass", settings.lockscreenLiquidGlass)
                 .putBoolean("launcher_liquid_glass", settings.launcherLiquidGlass)
@@ -496,6 +526,7 @@ internal data class PanelSettings(
                 .putBoolean("shade_glass_white_veil", settings.shadeGlassWhiteVeil)
                 .putFloat("shade_backdrop_opacity", settings.shadeBackdropOpacity.coerceIn(0f, 1f))
                 .putInt("glass_corner_radius_dp", settings.glassCornerRadiusDp.coerceIn(0, MAX_GLASS_RADIUS_DP))
+                .putInt("glass_blur_fps", GlassBlurFps.fromFps(settings.glassBlurFps).fps)
                 .putString("ios26_preset", settings.ios26Preset)
                 .putString("ios26_custom_params", settings.ios26CustomParams)
                 .putString("ios27_preset", settings.ios27Preset)
@@ -738,7 +769,7 @@ class SettingsProvider : ContentProvider() {
         }
         check(isOwnCaller() || isHookProcessCaller()) { "Only the module app or system hook processes can read settings" }
         val settings = PanelSettings.local(context!!)
-        return MatrixCursor(arrayOf("enabled", "size", "tint", "tone", "ringer_button", "dnd_button", "headset_button", "hide_labels", "radius_scale", "dark_tone", "headset_modes", "auto_thin", "left_side", "block_app_volume", "portrait_position", "landscape_position", "hook_log_level", "border_highlight", "length_scale") + VolumeIconStream.entries.map { it.key } + listOf("hide_multi_app_volume", "liquid_glass_material", "glass_style", "liquid_glass_tint", "native_panel_tint", "native_slider_tint", "native_slider_tone", "native_slider_dark_tone", "liquid_panel_tone", "liquid_panel_dark_tone", "liquid_slider_tint", "liquid_slider_tone", "liquid_slider_dark_tone", "dispersion", "native_panel_opacity", "native_slider_opacity", "liquid_panel_opacity", "liquid_slider_opacity", "notification_liquid_glass", "control_center_liquid_glass", "lockscreen_liquid_glass", "launcher_liquid_glass", "shade_overlay_tone", "shade_overlay_opacity", "shade_blur_scale", "shade_glass_white_veil", "shade_backdrop_opacity", "glass_corner_radius_dp", "ios26_preset", "ios26_custom_params", "ios27_preset", "ios27_custom_params", "ios26_saved_presets", "ios27_saved_presets")).apply {
+        return MatrixCursor(arrayOf("enabled", "size", "tint", "tone", "ringer_button", "dnd_button", "headset_button", "hide_labels", "radius_scale", "dark_tone", "headset_modes", "auto_thin", "left_side", "block_app_volume", "portrait_position", "landscape_position", "hook_log_level", "border_highlight", "length_scale") + VolumeIconStream.entries.map { it.key } + listOf("hide_multi_app_volume", "liquid_glass_material", "glass_style", "liquid_glass_tint", "native_panel_tint", "native_slider_tint", "native_slider_tone", "native_slider_dark_tone", "liquid_panel_tone", "liquid_panel_dark_tone", "liquid_slider_tint", "liquid_slider_tone", "liquid_slider_dark_tone", "dispersion", "native_panel_opacity", "native_slider_opacity", "liquid_panel_opacity", "liquid_slider_opacity", "notification_liquid_glass", "heads_up_liquid_glass", "fluid_cloud_liquid_glass", "fluid_cloud_top_gradient", "control_center_liquid_glass", "lockscreen_liquid_glass", "launcher_liquid_glass", "shade_overlay_tone", "shade_overlay_opacity", "shade_blur_scale", "shade_glass_white_veil", "shade_backdrop_opacity", "glass_corner_radius_dp", "glass_blur_fps", "ios26_preset", "ios26_custom_params", "ios27_preset", "ios27_custom_params", "ios26_saved_presets", "ios27_saved_presets")).apply {
             addRow(arrayOf<Any?>(
                 if (settings.enabled) 1 else 0, settings.size, settings.tint, settings.tone,
                 if (settings.ringerButton) 1 else 0, if (settings.dndButton) 1 else 0,
@@ -776,6 +807,9 @@ class SettingsProvider : ContentProvider() {
                 settings.liquidPanelOpacity,
                 settings.liquidSliderOpacity,
                 if (settings.notificationLiquidGlass) 1 else 0,
+                if (settings.headsUpLiquidGlass) 1 else 0,
+                if (settings.fluidCloudLiquidGlass) 1 else 0,
+                if (settings.fluidCloudTopGradient) 1 else 0,
                 if (settings.controlCenterLiquidGlass) 1 else 0,
                 if (settings.lockscreenLiquidGlass) 1 else 0,
                 if (settings.launcherLiquidGlass) 1 else 0,
@@ -785,6 +819,7 @@ class SettingsProvider : ContentProvider() {
                 if (settings.shadeGlassWhiteVeil) 1 else 0,
                 settings.shadeBackdropOpacity,
                 settings.glassCornerRadiusDp,
+                settings.glassBlurFps,
                 settings.ios26Preset,
                 settings.ios26CustomParams,
                 settings.ios27Preset,

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,7 +88,11 @@ import kotlin.math.abs
  * and 3-stop Clear / Balanced / Tinted slider.
  */
 @Composable
-internal fun LiquidGlassPage(dark: Boolean, onBack: () -> Unit) {
+internal fun LiquidGlassPage(
+    dark: Boolean,
+    target: LiquidGlassConfigTarget = LiquidGlassConfigTarget.HOOK,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
     val colors = LocalIos27PageColors.current
     val native = LocalSettingsAppearance.current.native != null
@@ -97,15 +101,15 @@ internal fun LiquidGlassPage(dark: Boolean, onBack: () -> Unit) {
     val scrollState = rememberScrollState()
     val pageBackdrop = if (native) null else rememberLayerBackdrop { drawRect(colors.page); drawContent() }
 
-    var settings by remember { mutableStateOf(PanelSettings.local(context)) }
-    var tintLevel by remember {
+    var settings by remember(target) { mutableStateOf(AppAppearance.readLiquidGlassTarget(context, target)) }
+    var tintLevel by remember(target) {
         mutableFloatStateOf(settings.shadeOverlayOpacity.coerceIn(0f, 1f))
     }
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, target) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                val refreshed = PanelSettings.local(context)
+                val refreshed = AppAppearance.readLiquidGlassTarget(context, target)
                 settings = refreshed
                 tintLevel = refreshed.shadeOverlayOpacity.coerceIn(0f, 1f)
             }
@@ -116,8 +120,10 @@ internal fun LiquidGlassPage(dark: Boolean, onBack: () -> Unit) {
     var lastDetent by remember { mutableStateOf<Float?>(null) }
     val view = LocalView.current
     val activeOptical = remember(settings) { settings.effectiveOpticalParams(settings.glassStyle) }
+    val tintSliderLockedByCustom = activeOptical.overridesOuterTintSlider
 
     fun applySliderChange(raw: Float) {
+        if (tintSliderLockedByCustom) return
         val next = LiquidGlassParams.magneticDragIos27TintLevel(raw)
         val detent = when {
             next == 0.5f -> 0.5f
@@ -129,21 +135,17 @@ internal fun LiquidGlassPage(dark: Boolean, onBack: () -> Unit) {
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
         lastDetent = detent
-        if (activeOptical.customBlur && settings.glassStyle == LiquidGlassStyle.IOS27) {
-            settings = settings.withOuterTintLevel(next)
-        }
         tintLevel = next
     }
 
     fun persistTintLevel(value: Float) {
+        if (tintSliderLockedByCustom) return
         val snapped = LiquidGlassParams.releaseSnapIos27TintLevel(value)
         tintLevel = snapped
         val updated = settings.withOuterTintLevel(snapped)
         settings = updated
-        PanelSettings.save(context, updated)
+        AppAppearance.saveLiquidGlassTarget(context, target, updated)
     }
-
-    val tintSliderLockedByCustom = activeOptical.overridesOuterTintSlider
 
     val title = stringResource(R.string.liquid_glass_page_title)
     val backLabel = stringResource(R.string.cd_back)
@@ -187,10 +189,12 @@ internal fun LiquidGlassPage(dark: Boolean, onBack: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         Text(
                             text = stringResource(
-                                if (tintSliderLockedByCustom) {
-                                    R.string.liquid_glass_tint_disabled_by_custom
-                                } else {
-                                    R.string.liquid_glass_tint_caption
+                                when {
+                                    activeOptical.customBlur && activeOptical.customTint ->
+                                        R.string.liquid_glass_tint_disabled_by_both
+                                    activeOptical.customBlur -> R.string.liquid_glass_tint_disabled_by_blur
+                                    activeOptical.customTint -> R.string.liquid_glass_tint_disabled_by_custom
+                                    else -> R.string.liquid_glass_tint_caption
                                 },
                             ),
                             color = colors.secondaryLabel,
@@ -214,7 +218,7 @@ internal fun LiquidGlassPage(dark: Boolean, onBack: () -> Unit) {
                                 title = stringResource(R.string.liquid_glass_custom_title),
                                 detail = "$styleLabel · $presetLabel",
                                 onClick = {
-                                    context.startActivity(LiquidGlassCustomActivity.createIntent(context))
+                                    context.startActivity(LiquidGlassCustomActivity.createIntent(context, target))
                                 },
                             )
                         }
@@ -282,34 +286,23 @@ private fun LiquidGlassPreviewCard(
     dark: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val cardShape = RoundedCornerShape(28.dp)
-    val cardSurface = if (dark) Color(0xFF2C2C2E) else Color(0xFFD6D3CE)
-    val headlineColor = if (dark) Color(0xFFF2F2F7) else Color(0xFF111111)
-    val subtitleColor = if (dark) Color(0xFF98989D) else Color(0xFF72716D)
-    val bodyColor = if (dark) Color(0xFFE5E5EA) else Color(0xFF1C1C1E)
+    val cardShape = RoundedCornerShape(11)
+    val cardSurface = if (dark) Color(0xFF1F1B18) else Color(0xFFD6D3CF)
     val previewScroll = rememberScrollState()
-    val controlHeight = 48.dp
-    val controlsInset = 22.dp
-    val upperImageHeight = 242.dp
-    val lowerImageHeight = 144.dp
+    val pull = rememberParkPreviewPull(previewScroll)
+    val controlHeight = 46.dp
+    val controlsInset = 19.dp
     val previewBackdrop = rememberLayerBackdrop {
         drawRect(cardSurface)
         drawContent()
     }
-    val density = LocalDensity.current
-    // Only the lower image can scroll under the controls. Use its visible overlap
-    // for the field average so text strokes never change the tint. No bitmap readback.
-    val paperFraction by remember(previewScroll, density) {
-        val reach = with(density) { (lowerImageHeight - controlsInset).toPx() }
-        val height = with(density) { controlHeight.toPx() }
-        derivedStateOf {
-            val remaining = previewScroll.maxValue - previewScroll.value
-            1f - ((reach - remaining) / height).coerceIn(0f, 1f)
-        }
-    }
+    val photos = remember { ParkPhotoFields() }
     val lightGlass = !dark && optics.style == LiquidGlassStyle.IOS27 && optics.whiteVeil
     val previewStyle = optics.previewGroupStyle()
-    val glassSurfaceColor = optics.surfaceColor(dark, if (lightGlass) paperFraction * cardSurface.green else 1f)
+    val backdropLuma = if (lightGlass && !optics.params.customTint) {
+        photos.lumaUnderControls(previewScroll, pull, controlsInset, controlHeight, cardSurface.green)
+    } else 1f
+    val glassSurfaceColor = optics.surfaceColor(dark, backdropLuma)
     val controlFg = when {
         dark -> Color(0xFFF2F2F7)
         lightGlass -> Color.Black
@@ -323,61 +316,21 @@ private fun LiquidGlassPreviewCard(
 
     Box(
         modifier = modifier
-            .height(344.dp)
+            .aspectRatio(1f)
             .clip(cardShape),
     ) {
-        // User-scrollable editorial card sampled live by the floating Liquid Glass controls.
-        Column(
+        ParkPreviewArticle(
+            dark = dark,
+            photos = photos,
+            scroll = previewScroll,
+            pull = pull,
+            bottomPadding = controlsInset + controlHeight + 25.dp,
             modifier = Modifier
                 .fillMaxSize()
                 .background(cardSurface)
-                .layerBackdrop(previewBackdrop)
-                .verticalScroll(previewScroll),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(upperImageHeight)
-                    .background(Color.Black),
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.liquid_glass_preview_headline),
-                    color = headlineColor,
-                    fontSize = 27.sp,
-                    lineHeight = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = stringResource(R.string.liquid_glass_preview_subtitle),
-                    color = subtitleColor,
-                    fontSize = 24.sp,
-                    lineHeight = 30.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.liquid_glass_preview_body),
-                    color = bodyColor,
-                    fontSize = 17.sp,
-                    lineHeight = 23.sp,
-                    fontWeight = FontWeight.Normal,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-                    .height(lowerImageHeight)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Color.Black),
-            )
-        }
+                .layerBackdrop(previewBackdrop),
+        )
+        ParkScrollIndicator(previewScroll, pull, dark)
 
         // Floating Liquid Glass controls over the preview backdrop.
         GlassButtonGroup(
@@ -385,11 +338,11 @@ private fun LiquidGlassPreviewCard(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 18.dp, bottom = controlsInset),
+                .padding(start = 21.dp, end = 18.dp, bottom = controlsInset),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlassButton(
@@ -408,7 +361,7 @@ private fun LiquidGlassPreviewCard(
                     height = controlHeight,
                     style = previewStyle,
                     surfaceColor = glassSurfaceColor,
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -421,12 +374,16 @@ private fun LiquidGlassPreviewCard(
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.liquid_glass_preview_search),
-                            color = placeholderColor,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Normal,
-                        )
+                        if (pull.label.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.liquid_glass_preview_search),
+                                color = placeholderColor,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Normal,
+                            )
+                        } else {
+                            MoofLabel(pull.label, pull.revealStart != null, controlFg)
+                        }
                     }
                 }
             }

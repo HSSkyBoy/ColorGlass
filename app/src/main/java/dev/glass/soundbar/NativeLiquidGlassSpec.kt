@@ -177,7 +177,7 @@ internal data class GlassOpticalParams(
     val customBlur: Boolean = false,
     val customTint: Boolean = false,
 ) {
-    val overridesOuterTintSlider: Boolean get() = customTint
+    val overridesOuterTintSlider: Boolean get() = customBlur || customTint
     val blurMultiplier: Float get() = blurScale.coerceIn(0f, 2.5f)
     val previewBlurDp: Float get() = LiquidGlassParams.previewBlurDp(blurMultiplier)
 
@@ -306,8 +306,12 @@ internal object LiquidGlassParams {
         nativeRadius: Float? = null,
         radiusDp: Int = 0,
     ): Float {
-        val dp = if (radiusDp > 0) radiusDp.toFloat() else LAUNCHER_RADIUS_DP
-        val radius = nativeRadius ?: (dp * density.coerceAtLeast(1f))
+        val safeDensity = density.coerceAtLeast(1f)
+        val radius = if (radiusDp > 0) {
+            radiusDp.toFloat() * safeDensity
+        } else {
+            nativeRadius ?: (LAUNCHER_RADIUS_DP * safeDensity)
+        }
         return radius.coerceIn(0f, min(width, height).coerceAtLeast(0f) * 0.5f)
     }
 

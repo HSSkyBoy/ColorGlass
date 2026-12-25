@@ -4,15 +4,21 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.drawable.Drawable
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
+import java.lang.reflect.Method
 import java.util.WeakHashMap
+import kotlin.math.abs
 import kotlin.math.min
 
 /**
@@ -28,9 +34,8 @@ internal object NativeLauncherGlass {
         private val surface = WeakReference(drawable)
         private val wallpaper = if (layer) RenderNode("SoundbarWallpaper") else null
         private val location = IntArray(2)
-        private var recordedBitmap: WeakReference<Bitmap>? = null
-        private val recordedMatrix = Matrix()
-        private var recordedAlpha = -1
+        private var recordedWidth = -1
+        private var recordedHeight = -1
         private var left = Int.MIN_VALUE
         private var top = Int.MIN_VALUE
         private var observing = false
@@ -40,6 +45,7 @@ internal object NativeLauncherGlass {
         var lastSettings: PanelSettings? = null
         var lastRole: LiquidGlassSurfaceRole? = null
         var lastRadius: Float? = null
+        var lastSmallFolder: Boolean = false
         val type = field(drawable, "type") as? Int
 
         init {
@@ -57,7 +63,8 @@ internal object NativeLauncherGlass {
             if (wallpaper != null) {
                 view.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
                 wallpaper.discardDisplayList()
-                recordedBitmap = null
+                recordedWidth = -1
+                recordedHeight = -1
             }
             cancel(view)
             visible = false
@@ -123,22 +130,31 @@ internal object NativeLauncherGlass {
             val root = view.rootView
             val width = root.width.coerceAtLeast(1)
             val height = root.height.coerceAtLeast(1)
-            if (recordedBitmap?.get() !== bitmap || !node.hasDisplayList() ||
-                recordedMatrix != source.toSurface || recordedAlpha != alpha ||
-                node.width != width || node.height != height) {
+            ensureSharedWallpaperRecorded(bitmap, source, width, height)
+            if (!node.hasDisplayList() || recordedWidth != width || recordedHeight != height) {
                 node.setPosition(0, 0, width, height)
                 val recording = node.beginRecording(width, height)
                 try {
-                    bitmapPaint.alpha = alpha
-                    recording.drawBitmap(bitmap, source.toSurface, bitmapPaint)
+                    recording.drawRenderNode(sharedWallpaperNode)
                 } finally {
                     node.endRecording()
                 }
-                recordedBitmap = source.bitmap
-                recordedMatrix.set(source.toSurface)
-                recordedAlpha = alpha
+                recordedWidth = width
+                recordedHeight = height
+            }
+            val targetAlpha = (alpha / 255f).coerceIn(0f, 1f)
+            if (node.alpha != targetAlpha) {
+                node.alpha = targetAlpha
             }
             canvas.drawRenderNode(node)
+        }
+
+        fun retryImmediate() {
+            val view = owner.get() ?: return
+            if (!observing || pending || retries >= 4) return
+            retries++
+            pending = true
+            view.postOnAnimation(this)
         }
 
         fun retry() {
@@ -174,6 +190,39 @@ internal object NativeLauncherGlass {
     private val entries = WeakHashMap<Drawable, Entry>()
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val fields = HashMap<Class<*>, MutableMap<String, Field?>>()
+    private val sharedWallpaperNode = RenderNode("SoundbarSharedWallpaper")
+    private var sharedWallpaperBitmap: WeakReference<Bitmap>? = null
+    private val sharedWallpaperMatrix = Matrix()
+    private var sharedWallpaperWidth = -1
+    private var sharedWallpaperHeight = -1
+
+    private fun ensureSharedWallpaperRecorded(bitmap: Bitmap, source: Wallpaper, width: Int, height: Int) {
+        if (sharedWallpaperBitmap?.get() === bitmap &&
+            sharedWallpaperNode.hasDisplayList() &&
+            sharedWallpaperMatrix == source.toSurface &&
+            sharedWallpaperWidth == width &&
+            sharedWallpaperHeight == height
+        ) {
+            return
+        }
+        sharedWallpaperNode.setPosition(0, 0, width, height)
+        val recording = sharedWallpaperNode.beginRecording(width, height)
+        try {
+            bitmapPaint.alpha = 255
+            recording.drawBitmap(bitmap, source.toSurface, bitmapPaint)
+        } finally {
+            sharedWallpaperNode.endRecording()
+        }
+        sharedWallpaperBitmap = source.bitmap
+        sharedWallpaperMatrix.set(source.toSurface)
+        sharedWallpaperWidth = width
+        sharedWallpaperHeight = height
+    }
+
+    private fun readBlurAlpha(drawable: Drawable, getter: String): Float {
+        (field(drawable, "mBlurAlpha") as? Number)?.let { return it.toFloat() }
+        return runCatching { Reflect.call(drawable, getter) as? Float }.getOrNull() ?: 1f
+    }
 
     // Wallpaper fields live several superclasses up. Resolve each name once, including
     // absent names, so repeated draws don't throw inside the ROM's position lock.
@@ -203,7 +252,7 @@ internal object NativeLauncherGlass {
             return false
         }
         val entry = track(host, drawable, layer = true)
-        val blurAlpha = runCatching { Reflect.call(drawable, "getBlurAlpha") as? Float }.getOrNull() ?: 1f
+        val blurAlpha = readBlurAlpha(drawable, "getBlurAlpha")
         if (blurAlpha <= 0.01f || drawable.alpha <= 2) return false
         val blurDrawable = field(drawable, "mBlurDrawable") as? Drawable ?: return false
 
@@ -250,15 +299,20 @@ internal object NativeLauncherGlass {
             return false
         }
         val entry = track(host, drawable, layer = false)
-        val blurAlpha = runCatching { Reflect.call(drawable, "getMBlurAlpha") as? Float }.getOrNull() ?: 1f
+        val blurAlpha = readBlurAlpha(drawable, "getMBlurAlpha")
         if (blurAlpha <= 0.01f || drawable.alpha <= 2) return false
 
-        // recycle() clears the backdrop effect but can leave a valid-looking display list.
-        // Only the original draw() rebinds that effect and resets mIsRecycled.
+        // recycle() clears the backdrop effect and can drop the display list when returning
+        // to the home screen after a long idle period. Restore it synchronously on this frame
+        // instead of stalling on a delayed retry or flashing stock blur.
         val blurNode = field(drawable, "mBlurNode") as? RenderNode
-        if (field(drawable, "mIsRecycled") == true || blurNode?.hasDisplayList() == false) {
-            entry.retry()
-            return false
+        val recycled = field(drawable, "mIsRecycled") == true
+        if (recycled || blurNode?.hasDisplayList() == false) {
+            restoreRecycledRenderEffect(drawable, blurNode, recycled)
+            if (field(drawable, "mIsRecycled") == true || blurNode?.hasDisplayList() == false) {
+                entry.retryImmediate()
+                return false
+            }
         }
         entry.ready()
         attachOrUpdate(host, drawable, settings, bounds.width(), bounds.height())
@@ -267,6 +321,36 @@ internal object NativeLauncherGlass {
                 targetCanvas.drawRenderNode(blurNode)
             } else {
                 drawOriginal(targetCanvas)
+            }
+        }
+    }
+
+    private fun restoreRecycledRenderEffect(drawable: Drawable, blurNode: RenderNode?, recycled: Boolean) {
+        runCatching {
+            val bounds = drawable.bounds
+            if (blurNode != null && bounds.width() > 0 && bounds.height() > 0) {
+                if (blurNode.width != bounds.width() || blurNode.height != bounds.height()) {
+                    blurNode.setPosition(bounds)
+                }
+                if (!blurNode.hasDisplayList()) {
+                    val rec = blurNode.beginRecording()
+                    try {
+                        (field(drawable, "emptyMatrix") as? Matrix)?.let(rec::setMatrix)
+                    } finally {
+                        blurNode.endRecording()
+                    }
+                }
+            }
+            if (recycled) {
+                Reflect.call(drawable, "apply")
+            } else if (blurNode != null) {
+                val effect = field(drawable, "mRenderEffect")
+                val mode = field(drawable, "mBackdropMode") as? Int ?: 1
+                if (effect != null) {
+                    Reflect.call(drawable, "setBackdropRenderEffect", effect, mode)
+                } else {
+                    Reflect.call(drawable, "apply")
+                }
             }
         }
     }
@@ -288,11 +372,21 @@ internal object NativeLauncherGlass {
         val entry = entries.getValue(drawable)
         val density = host.resources.displayMetrics.density.coerceAtLeast(1f)
         val shortDp = min(width, height) / density
-        val role = LiquidGlassParams.launcherRole(entry.type, shortDp)
-        val nativeRadius = if (entry.type == LiquidGlassParams.FOLDER_1X1) {
+        val smallFolder = isSmallFolder(entry.type, drawable, width, height, shortDp, density)
+        val role = if (smallFolder && shortDp <= 72f) {
+            LiquidGlassSurfaceRole.BUTTON
+        } else if (entry.type == LiquidGlassParams.FOLDER_1X1 && shortDp > 72f) {
+            LiquidGlassSurfaceRole.PANEL
+        } else {
+            LiquidGlassParams.launcherRole(entry.type, shortDp)
+        }
+        val nativeRadius = if (smallFolder && settings.glassCornerRadiusDp <= 0) {
             smallFolderRadius(drawable)
-        } else null
-        if (entry.lastSettings == settings && entry.lastRole == role && entry.lastRadius == nativeRadius &&
+        } else {
+            null
+        }
+        if (entry.lastSettings == settings && entry.lastRole == role &&
+            entry.lastRadius == nativeRadius && entry.lastSmallFolder == smallFolder &&
             NativeLiquidGlass.isDirectBlurTarget(drawable)
         ) {
             return
@@ -307,7 +401,7 @@ internal object NativeLauncherGlass {
             highlightEnabled = true,
             tintEnabled = settings.shadeGlassWhiteVeil,
             fixedRadius = nativeRadius,
-            radiusDp = if (entry.type == LiquidGlassParams.FOLDER_1X1) 0 else settings.glassCornerRadiusDp,
+            radiusDp = settings.glassCornerRadiusDp,
             dispersion = settings.dispersion,
             opacityScale = opacityScale,
             opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
@@ -316,14 +410,43 @@ internal object NativeLauncherGlass {
         entry.lastSettings = settings
         entry.lastRole = role
         entry.lastRadius = nativeRadius
+        entry.lastSmallFolder = smallFolder
+    }
+
+    private fun isSmallFolder(
+        type: Int?,
+        drawable: Drawable,
+        width: Int,
+        height: Int,
+        shortDp: Float,
+        density: Float,
+    ): Boolean {
+        if (type == 15 || type == 16) return false
+        if (type == LiquidGlassParams.FOLDER_1X1) return true
+        val itemInfo = field(drawable, "mItemInfo")
+        if (itemInfo != null) {
+            val spanX = (field(itemInfo, "spanX") as? Number)?.toInt()
+            val spanY = (field(itemInfo, "spanY") as? Number)?.toInt()
+            if (spanX != null && spanY != null) return spanX == 1 && spanY == 1
+        }
+        return shortDp <= 72f && kotlin.math.abs(width - height) <= (12f * density)
     }
 
     private fun smallFolderRadius(drawable: Drawable): Float? {
         // LayerBlurDrawable stores a float. RenderEffectDrawable wraps it in DirtyValue;
-        // peek() leaves the launcher's pending update untouched.
-        val stored = field(drawable, "mRadius") ?: return null
-        val value = stored as? Number ?: runCatching { Reflect.call(stored, "peek") as? Number }.getOrNull()
-        return value?.toFloat()?.takeIf { it.isFinite() && it > 0f }
+        // read its value field directly (or peek()) without clearing its dirty flag.
+        val stored = field(drawable, "mRadius")
+        val direct = when (stored) {
+            is Number -> stored.toFloat()
+            null -> null
+            else -> (field(stored, "value") as? Number)?.toFloat()
+                ?: runCatching { (Reflect.call(stored, "peek") as? Number)?.toFloat() }.getOrNull()
+        }
+        if (direct != null && direct.isFinite() && direct > 0f) return direct
+        val defaultDrawable = field(drawable, "mDefaultDrawable") ?: return null
+        val fallback = (field(defaultDrawable, "mCornerRadius") as? Number)?.toFloat()
+            ?: runCatching { (Reflect.call(defaultDrawable, "getCornerRadius") as? Number)?.toFloat() }.getOrNull()
+        return fallback?.takeIf { it.isFinite() && it > 0f }
     }
 
     private class Wallpaper(val bitmap: WeakReference<Bitmap>, val toSurface: Matrix) {
@@ -371,6 +494,209 @@ internal object NativeLauncherGlass {
             hops++
         }
         return cb as? View
+    }
+
+    private class DrawerButtonState(
+        var progress: Float = 1f,
+        var lastSettings: PanelSettings? = null,
+        var lastRect: Rect = Rect(),
+        var lastRadius: Float = -1f,
+        var lastProgress: Float = -1f,
+        var lastNight: Boolean? = null,
+        var layoutListener: View.OnLayoutChangeListener? = null,
+        var savedOutlineProvider: ViewOutlineProvider? = null,
+        var savedClipToOutline: Boolean? = null,
+        var isCategoryTab: Boolean = false,
+    )
+
+    private val drawerButtonStates = WeakHashMap<View, DrawerButtonState>()
+    @Volatile private var setBackgroundRenderEffectMethod: Method? = null
+    @Volatile private var setBackgroundRenderEffectResolved = false
+
+    private val capsuleOutlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            val w = view.width
+            val h = view.height
+            if (w > 0 && h > 0) {
+                outline.setRoundRect(0, 0, w, h, min(w, h) * 0.5f)
+            }
+        }
+    }
+
+    fun isLauncherGlassEnabled(context: Context?): Boolean {
+        if (context == null) return false
+        val settings = PanelSettings.read(context)
+        return settings.enabled && settings.launcherLiquidGlass
+    }
+
+    fun onAllAppsBlurProgress(view: View, progress: Float): Boolean {
+        val context = view.context ?: return false
+        val settings = PanelSettings.read(context)
+        if (!settings.enabled || !settings.launcherLiquidGlass) {
+            detachDrawerButton(view, clearEffect = false)
+            return false
+        }
+        runCatching { Reflect.call(view, "setStrokeAlpha", 0f) }
+        val state = drawerButtonStates.getOrPut(view) { DrawerButtonState(progress = progress) }
+        state.progress = progress
+        ensureDrawerLayoutListener(view, state)
+        if (progress <= 0.01f) {
+            if (state.lastProgress > 0.01f) {
+                applyBackdropRenderEffect(view, null)
+                state.lastProgress = 0f
+            }
+            return true
+        }
+        applyDrawerButtonEffect(view, state, settings)
+        return true
+    }
+
+    fun syncCategoryTabGlass(view: View) {
+        val context = view.context ?: return
+        val settings = PanelSettings.read(context)
+        if (!settings.enabled || !settings.launcherLiquidGlass) {
+            detachDrawerButton(view, clearEffect = true)
+            return
+        }
+        val state = drawerButtonStates.getOrPut(view) { DrawerButtonState(progress = 1f, isCategoryTab = true) }
+        state.isCategoryTab = true
+        state.progress = 1f
+        if (state.savedClipToOutline == null) {
+            state.savedClipToOutline = view.clipToOutline
+            state.savedOutlineProvider = view.outlineProvider
+        }
+        if (view.outlineProvider !== capsuleOutlineProvider) {
+            view.outlineProvider = capsuleOutlineProvider
+        }
+        if (!view.clipToOutline) {
+            view.clipToOutline = true
+        }
+        ensureDrawerLayoutListener(view, state)
+        applyDrawerButtonEffect(view, state, settings)
+    }
+
+    private fun ensureDrawerLayoutListener(view: View, state: DrawerButtonState) {
+        if (state.layoutListener != null) return
+        val listener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val current = drawerButtonStates[v] ?: return@OnLayoutChangeListener
+            val ctx = v.context ?: return@OnLayoutChangeListener
+            val settings = PanelSettings.read(ctx)
+            if (settings.enabled && settings.launcherLiquidGlass) {
+                if (current.progress > 0.01f) {
+                    applyDrawerButtonEffect(v, current, settings)
+                }
+            } else {
+                detachDrawerButton(v, clearEffect = current.isCategoryTab)
+            }
+        }
+        state.layoutListener = listener
+        view.addOnLayoutChangeListener(listener)
+    }
+
+    private fun detachDrawerButton(view: View, clearEffect: Boolean) {
+        val state = drawerButtonStates.remove(view) ?: return
+        state.layoutListener?.let(view::removeOnLayoutChangeListener)
+        state.savedOutlineProvider?.let { view.outlineProvider = it }
+        state.savedClipToOutline?.let { view.clipToOutline = it }
+        if (clearEffect) {
+            applyBackdropRenderEffect(view, null)
+        }
+    }
+
+    private fun applyDrawerButtonEffect(view: View, state: DrawerButtonState, settings: PanelSettings) {
+        if (view.width <= 1 || view.height <= 1) return
+        val pillRect = Rect()
+        val radius = resolveDrawerPillRectAndRadius(view, pillRect)
+        if (pillRect.width() <= 1 || pillRect.height() <= 1) return
+        val night = settings.isNight(view.context)
+        if (state.lastSettings == settings &&
+            state.lastRect == pillRect &&
+            abs(state.lastRadius - radius) <= 0.5f &&
+            abs(state.lastProgress - state.progress) <= 0.01f &&
+            state.lastNight == night
+        ) {
+            return
+        }
+        val density = view.resources.displayMetrics.density.coerceAtLeast(1f)
+        val effect = NativeLiquidGlass.createBackdropGlassEffect(
+            host = view,
+            width = pillRect.width().toFloat(),
+            height = pillRect.height().toFloat(),
+            radius = radius,
+            density = density,
+            night = night,
+            settings = settings,
+            progress = state.progress,
+            offsetX = pillRect.left.toFloat(),
+            offsetY = pillRect.top.toFloat(),
+            role = LiquidGlassSurfaceRole.BUTTON,
+            scope = LiquidGlassScope.LAUNCHER,
+        )
+        applyBackdropRenderEffect(view, effect)
+        state.lastSettings = settings
+        state.lastRect.set(pillRect)
+        state.lastRadius = radius
+        state.lastProgress = state.progress
+        state.lastNight = night
+    }
+
+    private fun resolveDrawerPillRectAndRadius(view: View, outRect: Rect): Float {
+        val outline = Outline()
+        val hasOutlineRect = runCatching {
+            val provider = view.outlineProvider ?: return@runCatching false
+            provider.getOutline(view, outline)
+            outline.getRect(outRect)
+        }.getOrDefault(false)
+        if (hasOutlineRect && !outRect.isEmpty) {
+            val r = outline.radius
+            return if (r > 0f) r else min(outRect.width(), outRect.height()) * 0.5f
+        }
+        if (view is ViewGroup && view.javaClass.simpleName == "HighlightStrokeSearchBgView") {
+            val searchBg = findDescendantBySimpleName(view, "SearchBarBackgroundView")
+            if (searchBg != null && searchBg.width > 1 && searchBg.height > 1) {
+                var left = 0
+                var top = 0
+                var cur: View? = searchBg
+                while (cur != null && cur !== view) {
+                    left += cur.left
+                    top += cur.top
+                    cur = cur.parent as? View
+                }
+                outRect.set(left, top, left + searchBg.width, top + searchBg.height)
+                return min(outRect.width(), outRect.height()) * 0.5f
+            }
+        }
+        outRect.set(0, 0, view.width, view.height)
+        return min(view.width, view.height) * 0.5f
+    }
+
+    private fun findDescendantBySimpleName(group: ViewGroup, simpleName: String, depth: Int = 0): View? {
+        if (depth > 4) return null
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child.javaClass.simpleName == simpleName) return child
+            if (child is ViewGroup) {
+                findDescendantBySimpleName(child, simpleName, depth + 1)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun applyBackdropRenderEffect(view: View, effect: RenderEffect?) {
+        val method = resolveBackdropRenderEffectMethod(view.javaClass.classLoader) ?: return
+        runCatching { method.invoke(null, effect, view) }
+            .onFailure { ModuleDebugLog.w("GlassSoundbar", "setBackgroundRenderEffect failed on ${view.javaClass.simpleName}", it) }
+    }
+
+    private fun resolveBackdropRenderEffectMethod(loader: ClassLoader?): Method? {
+        if (setBackgroundRenderEffectResolved) return setBackgroundRenderEffectMethod
+        setBackgroundRenderEffectResolved = true
+        setBackgroundRenderEffectMethod = runCatching {
+            val cls = Class.forName("com.oplus.view.OplusViewBackgroundRenderEffect", false, loader)
+            cls.getDeclaredMethod("setBackgroundRenderEffect", RenderEffect::class.java, View::class.java)
+                .apply { isAccessible = true }
+        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "OplusViewBackgroundRenderEffect unavailable", it) }.getOrNull()
+        return setBackgroundRenderEffectMethod
     }
 
     @Suppress("UNCHECKED_CAST")

@@ -21,24 +21,31 @@ class PanelSettingsTest {
             val copy = PanelSettingsJson.decode(PanelSettingsJson.encode(saved)).getOrThrow()
             assertEquals(params, copy.savedOpticalPresets(style).single().params)
             assertEquals(if (params.customBlur) params.blurScale else 0.2f, copy.effectiveOpticalParams(style).blurScale, 0.001f)
-            assertEquals(params.customTint, copy.effectiveOpticalParams(style).overridesOuterTintSlider)
+            assertTrue(copy.effectiveOpticalParams(style).overridesOuterTintSlider)
+            assertEquals(copy, copy.withOuterTintLevel(1f))
             assertFalse(copy.effectiveOpticalParams(LiquidGlassStyle.IOS26).overridesOuterTintSlider)
             val reset = copy.withOpticalPreset(style, GlassOpticalPreset.DEFAULT)
             assertFalse(reset.effectiveOpticalParams(style).overridesOuterTintSlider)
         }
     }
 
-    @Test fun movingOuterSliderRelinksManualBlurAndPreservesOtherOptics() {
-        val style = LiquidGlassStyle.IOS27
-        val manual = GlassOpticalParams(customBlur = true, blurScale = 0.2f, bevelScale = 0.85f)
-        val start = PanelSettings().withCustomOpticalParams(style, manual)
-        val right = start.withOuterTintLevel(1f)
-        assertEquals(manual.resetBlur(), right.effectiveOpticalParams(style))
-        val left = PanelSettingsJson.decode(PanelSettingsJson.encode(right)).getOrThrow().withOuterTintLevel(0.3f)
-        assertEquals(manual.copy(customBlur = false), left.effectiveOpticalParams(style))
-        val named = start.withSavedOpticalPreset(style, "test", manual, id = "a").withOuterTintLevel(1f)
-        assertEquals(manual, named.savedOpticalPresets(style).single().params)
-        assertEquals(1f, named.effectiveOpticalParams(style).blurMultiplier, 0f)
+    @Test fun outerSliderCannotClearManualOverridesEvenAtDefaultBlur() {
+        val both = GlassOpticalParams(
+            customBlur = true, blurScale = 0.2f, bevelScale = 0.85f,
+            customTint = true, tintAlphaScale = 0.62f,
+        )
+        for (style in LiquidGlassStyle.entries) {
+            val start = PanelSettings(glassStyle = style, shadeOverlayOpacity = 0.81f)
+            for (manual in listOf(both, both.resetBlur(), both.linkedTint())) {
+                val saved = start.withCustomOpticalParams(style, manual)
+                val restored = PanelSettingsJson.decode(PanelSettingsJson.encode(saved)).getOrThrow()
+                assertEquals(restored, restored.withOuterTintLevel(0f))
+                assertEquals(restored, restored.withOuterTintLevel(1f))
+                assertEquals(manual, restored.savedCustomOpticalParams(style))
+            }
+            val unlocked = start.withCustomOpticalParams(style, both.resetBlur().linkedTint())
+            assertEquals(1f, unlocked.withOuterTintLevel(1f).shadeOverlayOpacity, 0f)
+        }
     }
 
     @Test fun unifiedRadiusDefaultsToAutomaticAndSurvivesBackup() {

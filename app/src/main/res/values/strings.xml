@@ -3,6 +3,8 @@
     <string name="app_name">音量面板</string>
 
     <!-- Bottom tabs -->
+    <string name="tab_home">主页</string>
+    <string name="tab_home_title">主页</string>
     <string name="tab_panel">功能</string>
     <string name="tab_panel_title">功能</string>
     <string name="volume_panel_title">音量面板</string>
@@ -19,6 +21,14 @@
     <string name="section_liquid_glass_params">参数调整</string>
     <string name="shade_backdrop_page_title">通知和控制中心</string>
     <string name="notification_liquid_glass_title">系统通知</string>
+    <string name="heads_up_liquid_glass_title">顶部弹出通知</string>
+    <string name="test_heads_up_action">发送测试横幅通知</string>
+    <string name="test_heads_up_notif_channel">横幅通知测试</string>
+    <string name="test_heads_up_notif_title">液态玻璃横幅通知测试</string>
+    <string name="test_heads_up_notif_body">用于预览顶部弹出通知的液态玻璃效果，点击可清除</string>
+    <string name="test_heads_up_permission_denied">请先授予通知权限后再发送测试横幅通知</string>
+    <string name="fluid_cloud_liquid_glass_title">流体云展开</string>
+    <string name="fluid_cloud_top_gradient_title">流体云顶部黑色渐变</string>
     <string name="control_center_liquid_glass_title">控制中心</string>
     <string name="lockscreen_liquid_glass_title">锁屏界面</string>
     <string name="shade_glass_white_veil_title">玻璃透明白底</string>
@@ -41,6 +51,11 @@
 
     <!-- Material & Adjustments -->
     <string name="row_material">材质</string>
+    <string name="row_glass_blur_fps">采样帧率</string>
+    <string name="blur_fps_static">静态</string>
+    <string name="blur_fps_30">30 Hz</string>
+    <string name="blur_fps_60">60 Hz</string>
+    <string name="blur_fps_120">120 Hz</string>
     <string name="row_tone">底色</string>
     <string name="row_dispersion">色散</string>
     <string name="row_border_highlight">流光轮廓</string>
@@ -142,9 +157,17 @@
     <string name="liquid_glass_preview_headline">欢迎来到 Apple Park</string>
     <string name="liquid_glass_preview_subtitle">加利福尼亚，库比蒂诺</string>
     <string name="liquid_glass_preview_body">了解 Apple Park 的设计与历史，领略其独特的自然之美。</string>
+    <string name="liquid_glass_preview_architecture">建筑</string>
+    <string name="liquid_glass_preview_architecture_body">Apple Park 专为漫步与探索而建。创新的设计元素彰显了开放性及其与自然的联结。</string>
+    <string name="liquid_glass_preview_pond">池塘</string>
+    <string name="liquid_glass_preview_pond_body">这里树木环绕，水波拍岸，是园区最宁静的一隅。</string>
+    <string name="liquid_glass_preview_rainbow">彩虹</string>
+    <string name="liquid_glass_preview_rainbow_body">彩虹是 Apple Park 最具标志性的景观之一，每个看到的人都心怀喜悦。</string>
     <string name="liquid_glass_preview_search">搜索</string>
     <string name="liquid_glass_tint_caption">“透明”更通透，“色调”可增加不透明度，提升内容和控制项的对比度。</string>
-    <string name="liquid_glass_tint_disabled_by_custom">已自定义叠加不透明度。在“自定义参数”中重置“叠加不透明度”即可恢复联动。</string>
+    <string name="liquid_glass_tint_disabled_by_custom">在“自定义参数”中还原“叠加不透明度”即可重新启用滑块。</string>
+    <string name="liquid_glass_tint_disabled_by_blur">在“自定义参数”中还原“模糊程度”即可重新启用滑块。</string>
+    <string name="liquid_glass_tint_disabled_by_both">在“自定义参数”中还原“模糊程度”和“叠加不透明度”即可重新启用滑块。</string>
     <string name="liquid_glass_mode_clear">更透明</string>
     <string name="liquid_glass_mode_balanced">默认</string>
     <string name="liquid_glass_mode_tinted">色调更深</string>

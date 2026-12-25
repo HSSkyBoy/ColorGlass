@@ -104,7 +104,11 @@ private sealed interface PresetListRow {
  * paired with our app's `SettingsInspector` (HookLogInspector) floating liquid-glass sheet.
  */
 @Composable
-internal fun LiquidGlassCustomPage(dark: Boolean, onBack: () -> Unit) {
+internal fun LiquidGlassCustomPage(
+    dark: Boolean,
+    target: LiquidGlassConfigTarget = LiquidGlassConfigTarget.HOOK,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
     val view = LocalView.current
     val colors = LocalIos27PageColors.current
@@ -116,8 +120,8 @@ internal fun LiquidGlassCustomPage(dark: Boolean, onBack: () -> Unit) {
     val zoomAnimation = remember { Animatable(1f) }
     val rotationAnimation = remember { Animatable(0f) }
 
-    var settings by remember { mutableStateOf(PanelSettings.local(context)) }
-    var selectedStyle by remember { mutableStateOf(settings.glassStyle) }
+    var settings by remember(target) { mutableStateOf(AppAppearance.readLiquidGlassTarget(context, target)) }
+    var selectedStyle by remember(target) { mutableStateOf(settings.glassStyle) }
     var activePresetKey by remember(selectedStyle, settings) {
         mutableStateOf(settings.activeOpticalPresetKey(selectedStyle))
     }
@@ -133,7 +137,7 @@ internal fun LiquidGlassCustomPage(dark: Boolean, onBack: () -> Unit) {
         settings = updated
         activePresetKey = updated.activeOpticalPresetKey(selectedStyle)
         activeParams = updated.effectiveOpticalParams(selectedStyle)
-        PanelSettings.save(context, updated)
+        AppAppearance.saveLiquidGlassTarget(context, target, updated)
     }
 
     fun previewCustomParams(next: GlassOpticalParams) {
@@ -148,7 +152,7 @@ internal fun LiquidGlassCustomPage(dark: Boolean, onBack: () -> Unit) {
         settings = updated
         activePresetKey = GlassOpticalPreset.CUSTOM.key
         activeParams = clamped
-        PanelSettings.save(context, updated)
+        AppAppearance.saveLiquidGlassTarget(context, target, updated)
     }
 
     fun saveNamedPreset(name: String) {
@@ -159,7 +163,7 @@ internal fun LiquidGlassCustomPage(dark: Boolean, onBack: () -> Unit) {
         settings = updated
         activePresetKey = updated.activeOpticalPresetKey(selectedStyle)
         activeParams = updated.effectiveOpticalParams(selectedStyle)
-        PanelSettings.save(context, updated)
+        AppAppearance.saveLiquidGlassTarget(context, target, updated)
         saveDialogVisible = false
         presetNameInput = ""
     }
@@ -170,7 +174,7 @@ internal fun LiquidGlassCustomPage(dark: Boolean, onBack: () -> Unit) {
         settings = updated
         activePresetKey = updated.activeOpticalPresetKey(selectedStyle)
         activeParams = updated.effectiveOpticalParams(selectedStyle)
-        PanelSettings.save(context, updated)
+        AppAppearance.saveLiquidGlassTarget(context, target, updated)
     }
 
     val backLabel = stringResource(R.string.cd_back)

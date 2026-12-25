@@ -1,0 +1,317 @@
+package dev.glass.soundbar
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.Icon
+import androidx.compose.material.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.liquidglass.GlassButton
+import dev.liquidglass.backdrop.backdrops.layerBackdrop
+import dev.liquidglass.backdrop.backdrops.rememberLayerBackdrop
+import dev.liquidglass.coui.CouiToolbar
+import dev.liquidglass.ios27.Ios27AndroidDesignBehavior
+import dev.liquidglass.ios27.Ios27ListRow
+import dev.liquidglass.ios27.Ios27ListSection
+import dev.liquidglass.ios27.Ios27PageContent
+import dev.liquidglass.ios27.Ios27Tokens
+import dev.liquidglass.ios27.LocalIos27ListTypography
+import dev.liquidglass.ios27.LocalIos27PageColors
+
+enum class LiquidGlassFeature(val key: String) {
+    NOTIFICATION("notification"),
+    HEADS_UP("heads_up"),
+    FLUID_CLOUD("fluid_cloud"),
+    CONTROL_CENTER("control_center");
+
+    companion object {
+        fun fromKey(key: String?): LiquidGlassFeature =
+            entries.firstOrNull { it.key == key } ?: NOTIFICATION
+    }
+}
+
+/**
+ * Secondary host Activity for per-feature Liquid Glass switch and parameter controls.
+ */
+class LiquidGlassFeatureActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.decorView.isForceDarkAllowed = false
+        val feature = LiquidGlassFeature.fromKey(intent.getStringExtra(EXTRA_FEATURE))
+        setContent {
+            val dark = isSystemInDarkTheme()
+            SettingsAppearanceHost(this) {
+                CompositionLocalProvider(LocalIos27ListTypography provides SettingsListTypography) {
+                    SettingsPageTheme(dark) {
+                        ConfigureSoundbarSystemBars(this, dark)
+                        LiquidGlassFeaturePage(feature = feature, dark = dark, onBack = { finish() })
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        private const val EXTRA_FEATURE = "liquid_glass_feature"
+
+        fun createIntent(context: Context, feature: LiquidGlassFeature): Intent =
+            Intent(context, LiquidGlassFeatureActivity::class.java)
+                .putExtra(EXTRA_FEATURE, feature.key)
+    }
+}
+
+@Composable
+private fun LiquidGlassFeaturePage(feature: LiquidGlassFeature, dark: Boolean, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val colors = LocalIos27PageColors.current
+    val native = LocalSettingsAppearance.current.native != null
+    val systemDensity = LocalDensity.current
+    val topInset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    val scrollState = rememberScrollState()
+    val pageBackdrop = if (native) null else rememberLayerBackdrop { drawRect(colors.page); drawContent() }
+
+    var settings by remember { mutableStateOf(PanelSettings.local(context)) }
+    fun saveSettings(value: PanelSettings) {
+        settings = value
+        PanelSettings.save(context, value)
+    }
+    DisposableEffect(Unit) {
+        val listener: () -> Unit = { settings = PanelSettings.local(context) }
+        PanelSettings.addLocalListener(listener)
+        onDispose { PanelSettings.removeLocalListener(listener) }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            postTestHeadsUpNotification(context)
+        } else {
+            Toast.makeText(context, R.string.test_heads_up_permission_denied, Toast.LENGTH_SHORT).show()
+        }
+    }
+    val triggerTestHeadsUp: () -> Unit = {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            postTestHeadsUpNotification(context)
+        } else {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val titleRes = when (feature) {
+        LiquidGlassFeature.NOTIFICATION -> R.string.notification_liquid_glass_title
+        LiquidGlassFeature.HEADS_UP -> R.string.heads_up_liquid_glass_title
+        LiquidGlassFeature.FLUID_CLOUD -> R.string.fluid_cloud_liquid_glass_title
+        LiquidGlassFeature.CONTROL_CENTER -> R.string.control_center_liquid_glass_title
+    }
+    val title = stringResource(titleRes)
+    val backLabel = stringResource(R.string.cd_back)
+
+    Box(
+        Modifier.fillMaxSize().background(colors.page)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
+    ) {
+        Ios27AndroidDesignBehavior(systemDensity) {
+            Box(Modifier.fillMaxSize()) {
+                val source = if (pageBackdrop == null) Modifier else Modifier.layerBackdrop(pageBackdrop)
+                Box(Modifier.fillMaxSize().background(colors.page).then(source)) {
+                    Ios27PageContent(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(scrollState)
+                            .padding(top = topInset + 64.dp, bottom = 32.dp),
+                    ) {
+                        Spacer(Modifier.height(10.dp))
+                        when (feature) {
+                            LiquidGlassFeature.NOTIFICATION -> {
+                                Ios27ListSection {
+                                    SettingSwitchRow(
+                                        title = stringResource(R.string.notification_liquid_glass_title),
+                                        checked = settings.notificationLiquidGlass,
+                                    ) { saveSettings(settings.copy(notificationLiquidGlass = it)) }
+                                }
+                                ShadeBackdropControlsSection(
+                                    settings = settings,
+                                    title = stringResource(R.string.section_liquid_glass_params),
+                                    onChange = ::saveSettings,
+                                )
+                            }
+                            LiquidGlassFeature.CONTROL_CENTER -> {
+                                Ios27ListSection {
+                                    SettingSwitchRow(
+                                        title = stringResource(R.string.control_center_liquid_glass_title),
+                                        checked = settings.controlCenterLiquidGlass,
+                                    ) { saveSettings(settings.copy(controlCenterLiquidGlass = it)) }
+                                }
+                                ShadeBackdropControlsSection(
+                                    settings = settings,
+                                    title = stringResource(R.string.section_liquid_glass_params),
+                                    onChange = ::saveSettings,
+                                )
+                            }
+                            LiquidGlassFeature.HEADS_UP -> {
+                                Ios27ListSection {
+                                    SettingSwitchRow(
+                                        title = stringResource(R.string.heads_up_liquid_glass_title),
+                                        checked = settings.headsUpLiquidGlass,
+                                    ) { saveSettings(settings.copy(headsUpLiquidGlass = it)) }
+                                }
+                                Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
+                                    Ios27ListRow(
+                                        title = stringResource(R.string.test_heads_up_action),
+                                        onClick = triggerTestHeadsUp,
+                                    )
+                                }
+                            }
+                            LiquidGlassFeature.FLUID_CLOUD -> {
+                                Ios27ListSection {
+                                    SettingSwitchRow(
+                                        title = stringResource(R.string.fluid_cloud_liquid_glass_title),
+                                        checked = settings.fluidCloudLiquidGlass,
+                                    ) { saveSettings(settings.copy(fluidCloudLiquidGlass = it)) }
+                                }
+                                Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
+                                    SettingSwitchRow(
+                                        title = stringResource(R.string.fluid_cloud_top_gradient_title),
+                                        checked = settings.fluidCloudTopGradient,
+                                    ) { saveSettings(settings.copy(fluidCloudTopGradient = it)) }
+                                }
+                            }
+                        }
+                    }
+                }
+                SettingsTopProgressiveBlur(
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                    backdrop = pageBackdrop,
+                    scrollState = scrollState,
+                    isLightTheme = !dark,
+                    surfaceColor = colors.page,
+                    appBarHeight = topInset,
+                )
+                if (native) {
+                    CouiToolbar(
+                        title = title,
+                        onNavigationClick = onBack,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(top = topInset),
+                    )
+                } else {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(top = topInset + 6.dp, start = 16.dp, end = 16.dp)
+                            .height(44.dp),
+                    ) {
+                        GlassButton(
+                            onClick = onBack,
+                            backdrop = pageBackdrop,
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .size(44.dp)
+                                .semantics { contentDescription = backLabel },
+                            height = 44.dp,
+                            contentPadding = PaddingValues(0.dp),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = null,
+                                tint = colors.label,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                        Text(
+                            text = title,
+                            color = colors.label,
+                            style = Ios27Tokens.Type.Headline,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val TEST_HEADS_UP_CHANNEL_ID = "soundbar_heads_up_test"
+
+private fun postTestHeadsUpNotification(context: Context) {
+    val nm = context.getSystemService(NotificationManager::class.java) ?: return
+    val channel = NotificationChannel(
+        TEST_HEADS_UP_CHANNEL_ID,
+        context.getString(R.string.test_heads_up_notif_channel),
+        NotificationManager.IMPORTANCE_HIGH,
+    ).apply {
+        enableVibration(true)
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+    }
+    nm.createNotificationChannel(channel)
+    val launchIntent = Intent(context, LiquidGlassFeatureActivity::class.java).apply {
+        putExtra("liquid_glass_feature", LiquidGlassFeature.HEADS_UP.key)
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    val contentIntent = PendingIntent.getActivity(
+        context,
+        0,
+        launchIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val notification = Notification.Builder(context, TEST_HEADS_UP_CHANNEL_ID)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle(context.getString(R.string.test_heads_up_notif_title))
+        .setContentText(context.getString(R.string.test_heads_up_notif_body))
+        .setCategory(Notification.CATEGORY_MESSAGE)
+        .setContentIntent(contentIntent)
+        .setAutoCancel(true)
+        .build()
+    nm.notify((System.currentTimeMillis() and 0x7FFFFFFF).toInt(), notification)
+}

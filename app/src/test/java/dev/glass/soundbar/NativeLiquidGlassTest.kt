@@ -21,15 +21,18 @@ class NativeLiquidGlassTest {
         }
     }
 
-    @Test fun onlyCustomOpacityDisablesOuterSliderAndResetPreservesBlur() {
+    @Test fun eitherManualControlLocksOuterSliderUntilBothAreReset() {
         val blur = GlassOpticalParams(customBlur = true, blurScale = 0f)
-        assertTrue(!blur.overridesOuterTintSlider)
+        assertTrue(blur.overridesOuterTintSlider)
         assertEquals(0f, blur.previewBlurDp, 0.0001f)
         val both = blur.copy(customTint = true, tintAlphaScale = 0.62f)
         assertTrue(both.overridesOuterTintSlider)
         assertTrue(both.resetBlur().overridesOuterTintSlider)
         assertEquals(0.62f, both.resolvedTintAlpha(0.2f), 0.0001f)
         assertEquals(blur, both.linkedTint())
+        assertTrue(both.linkedTint().overridesOuterTintSlider)
+        assertTrue(!both.linkedTint().resetBlur().overridesOuterTintSlider)
+        assertTrue(!both.resetBlur().linkedTint().overridesOuterTintSlider)
         assertEquals(GlassOpticalParams.DEFAULT, blur.resetBlur())
     }
 
@@ -93,11 +96,30 @@ class NativeLiquidGlassTest {
             assertEquals(227f, blank, 2f)
         }
         for (level in listOf(0f, 0.5f, 1f)) {
-            val tint = NativeLiquidGlass.systemUiGlassTint(
+            val lockscreenButton = NativeLiquidGlass.systemUiGlassTint(
+                0, LiquidGlassScope.LOCKSCREEN, LiquidGlassSurfaceRole.BUTTON, level * 2f,
+                whiteVeilEnabled = true, night = false, style = LiquidGlassStyle.IOS27,
+            )
+            assertEquals(surface(level).alpha, lockscreenButton[3], 0.003f)
+            val notifPanel = NativeLiquidGlass.systemUiGlassTint(
+                0, LiquidGlassScope.NOTIFICATION, LiquidGlassSurfaceRole.PANEL, level * 2f,
+                whiteVeilEnabled = true, night = false, style = LiquidGlassStyle.IOS27,
+            )
+            val ccButton = NativeLiquidGlass.systemUiGlassTint(
                 0, LiquidGlassScope.CONTROL_CENTER, LiquidGlassSurfaceRole.BUTTON, level * 2f,
                 whiteVeilEnabled = true, night = false, style = LiquidGlassStyle.IOS27,
             )
-            assertEquals(surface(level).alpha, tint[3], 0.003f)
+            val ccSlider = NativeLiquidGlass.systemUiGlassTint(
+                0, LiquidGlassScope.CONTROL_CENTER, LiquidGlassSurfaceRole.SLIDER_TRACK, level * 2f,
+                whiteVeilEnabled = true, night = false, style = LiquidGlassStyle.IOS27,
+            )
+            val notifButton = NativeLiquidGlass.systemUiGlassTint(
+                0, LiquidGlassScope.NOTIFICATION, LiquidGlassSurfaceRole.BUTTON, level * 2f,
+                whiteVeilEnabled = true, night = false, style = LiquidGlassStyle.IOS27,
+            )
+            assertEquals(notifPanel[3], ccButton[3], 0.001f)
+            assertEquals(notifPanel[3], ccSlider[3], 0.001f)
+            assertEquals(notifPanel[3], notifButton[3], 0.001f)
             val manual = GlassOpticalParams(customTint = true, tintAlphaScale = 0.62f)
             assertEquals(0.62f, InAppGlassOpticalState(params = manual, tintLevel = level).surfaceColor(false).alpha, 0.003f)
         }
@@ -244,7 +266,7 @@ class NativeLiquidGlassTest {
             val px = dp * 3.5f
             assertEquals(px, params.launcherCornerRadius(480f, 480f, 3.5f, radiusDp = dp), 0.001f)
             assertEquals(minOf(96f, px), params.launcherCornerRadius(480f, 192f, 3.5f, radiusDp = dp), 0.001f)
-            assertEquals(42f, params.launcherCornerRadius(196f, 196f, 3.5f, 42f, dp), 0.001f)
+            assertEquals(minOf(98f, px), params.launcherCornerRadius(196f, 196f, 3.5f, 42f, dp), 0.001f)
             fun radius(role: LiquidGlassSurfaceRole, w: Float, h: Float) =
                 params.unifiedSystemUiCornerRadius(role, w, h, 3.5f, dp)
             assertEquals(px, radius(LiquidGlassSurfaceRole.PANEL, 1158f, 505f))

@@ -47,17 +47,16 @@ internal object NativeLiquidGlass {
     private class Renderer(
         val node: RenderNode = RenderNode("SoundbarLiquidGlass"),
     ) {
-        private var shader26: RuntimeShader? = null
-        private var shader27: RuntimeShader? = null
         private var blurRadiusPx = 0f
         private var backdropBlur: RenderEffect? = null
-        var failed26: Boolean = false
-        var failed27: Boolean = false
         var lastState: ShaderState? = null
 
         fun glassEffect(shader: RuntimeShader, state: ShaderState): RenderEffect {
             val lens = RenderEffect.createRuntimeShaderEffect(shader, "content")
-            if (state.scope == LiquidGlassScope.VOLUME || state.role != LiquidGlassSurfaceRole.BUTTON ||
+            if (state.scope == LiquidGlassScope.VOLUME ||
+                state.scope == LiquidGlassScope.CONTROL_CENTER ||
+                state.scope == LiquidGlassScope.NOTIFICATION ||
+                state.role != LiquidGlassSurfaceRole.BUTTON ||
                 state.style != LiquidGlassStyle.IOS27
             ) return lens
             val radius = state.opticalParams.extraButtonBlurDp() * state.density
@@ -72,32 +71,156 @@ internal object NativeLiquidGlass {
             return RenderEffect.createChainEffect(lens, blur)
         }
 
-        fun obtainShader(style: LiquidGlassStyle): RuntimeShader? = when (style) {
-            LiquidGlassStyle.IOS26 -> {
-                if (failed26) null
-                else shader26 ?: runCatching { RuntimeShader(LiquidGlassIos26Shader) }
-                    .onFailure {
-                        failed26 = true
-                        ModuleDebugLog.e("GlassSoundbar", "iOS 26 shader compile failed", it)
-                    }.getOrNull()?.also { shader26 = it }
-            }
-            LiquidGlassStyle.IOS27 -> {
-                if (failed27) null
-                else shader27 ?: runCatching { RuntimeShader(LiquidGlassIos27Shader) }
-                    .onFailure {
-                        failed27 = true
-                        ModuleDebugLog.e("GlassSoundbar", "iOS 27 shader compile failed", it)
-                    }.getOrNull()?.also { shader27 = it }
-            }
-        }
+        fun obtainShader(style: LiquidGlassStyle): RuntimeShader? = obtainSharedShader(style)
 
         fun markFailed(style: LiquidGlassStyle) {
             lastState = null
-            when (style) {
-                LiquidGlassStyle.IOS26 -> failed26 = true
-                LiquidGlassStyle.IOS27 -> failed27 = true
+            markSharedShaderFailed(style)
+        }
+    }
+
+    private val shaderLock = Any()
+    @Volatile private var sharedShader26: RuntimeShader? = null
+    @Volatile private var sharedShader27: RuntimeShader? = null
+    @Volatile private var failed26: Boolean = false
+    @Volatile private var failed27: Boolean = false
+
+    private fun obtainSharedShader(style: LiquidGlassStyle): RuntimeShader? = when (style) {
+        LiquidGlassStyle.IOS26 -> {
+            if (failed26) null
+            else sharedShader26 ?: synchronized(shaderLock) {
+                if (failed26) null
+                else sharedShader26 ?: runCatching { RuntimeShader(LiquidGlassIos26Shader) }
+                    .onFailure {
+                        failed26 = true
+                        ModuleDebugLog.e("GlassSoundbar", "iOS 26 shader compile failed", it)
+                    }.getOrNull()?.also { sharedShader26 = it }
             }
         }
+        LiquidGlassStyle.IOS27 -> {
+            if (failed27) null
+            else sharedShader27 ?: synchronized(shaderLock) {
+                if (failed27) null
+                else sharedShader27 ?: runCatching { RuntimeShader(LiquidGlassIos27Shader) }
+                    .onFailure {
+                        failed27 = true
+                        ModuleDebugLog.e("GlassSoundbar", "iOS 27 shader compile failed", it)
+                    }.getOrNull()?.also { sharedShader27 = it }
+            }
+        }
+    }
+
+    private fun markSharedShaderFailed(style: LiquidGlassStyle) {
+        synchronized(shaderLock) {
+            when (style) {
+                LiquidGlassStyle.IOS26 -> {
+                    failed26 = true
+                    sharedShader26 = null
+                }
+                LiquidGlassStyle.IOS27 -> {
+                    failed27 = true
+                    sharedShader27 = null
+                }
+            }
+        }
+    }
+
+    fun prewarmShaders() {
+        obtainSharedShader(LiquidGlassStyle.IOS27)
+        obtainSharedShader(LiquidGlassStyle.IOS26)
+    }
+
+    /**
+     * Builds a hardware backdrop [RenderEffect] combining optional Gaussian blur with the
+     * active iOS 26 / iOS 27 AGSL Liquid Glass shader for views backed by
+     * `OplusViewBackgroundRenderEffect.setBackgroundRenderEffect`.
+     */
+    fun createBackdropGlassEffect(
+        host: View,
+        width: Float,
+        height: Float,
+        radius: Float,
+        density: Float,
+        night: Boolean,
+        settings: PanelSettings,
+        progress: Float,
+        offsetX: Float = 0f,
+        offsetY: Float = 0f,
+        role: LiquidGlassSurfaceRole = LiquidGlassSurfaceRole.BUTTON,
+        scope: LiquidGlassScope = LiquidGlassScope.LAUNCHER,
+    ): RenderEffect? {
+        if (width <= 1f || height <= 1f || progress <= 0.01f) return null
+        val style = settings.glassStyle
+        val shader = obtainSharedShader(style) ?: return null
+        val opticalParams = settings.effectiveOpticalParams(style)
+        val clampedProgress = progress.coerceIn(0f, 1f)
+        val target = SurfaceTarget(
+            host = WeakReference(host),
+            proxy = null,
+            config = null,
+            role = role,
+            style = style,
+            tone = settings.shadeOverlayTone,
+            highlightEnabled = true,
+            tintEnabled = settings.shadeGlassWhiteVeil,
+            fixedRadius = radius,
+            radiusDp = settings.glassCornerRadiusDp,
+            manageConfig = false,
+            dispersion = settings.dispersion,
+            opacityScale = settings.glassOpacityScale(),
+            scope = scope,
+            opticalParams = opticalParams,
+        )
+        return runCatching {
+            when (style) {
+                LiquidGlassStyle.IOS26 -> bindIos26Shader(
+                    shader = shader,
+                    w = width,
+                    h = height,
+                    radius = radius,
+                    density = density,
+                    night = night,
+                    amount = clampedProgress,
+                    target = target,
+                )
+                LiquidGlassStyle.IOS27 -> bindIos27Shader(
+                    shader = shader,
+                    w = width,
+                    h = height,
+                    radius = radius,
+                    density = density,
+                    night = night,
+                    amount = clampedProgress,
+                    target = target,
+                )
+            }
+            val blurDp = (10f * opticalParams.blurMultiplier).coerceIn(0f, 36f)
+            val blurPx = blurDp * density * clampedProgress
+            val glassShaderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+            val hasOffset = kotlin.math.abs(offsetX) > 0.5f || kotlin.math.abs(offsetY) > 0.5f
+            val blurEffect = if (blurPx >= 0.5f) {
+                RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+            } else {
+                null
+            }
+            val inputEffect = when {
+                hasOffset && blurEffect != null -> RenderEffect.createOffsetEffect(-offsetX, -offsetY, blurEffect)
+                hasOffset -> RenderEffect.createOffsetEffect(-offsetX, -offsetY)
+                else -> blurEffect
+            }
+            val chained = if (inputEffect != null) {
+                RenderEffect.createChainEffect(glassShaderEffect, inputEffect)
+            } else {
+                glassShaderEffect
+            }
+            if (hasOffset) {
+                RenderEffect.createOffsetEffect(offsetX, offsetY, chained)
+            } else {
+                chained
+            }
+        }.onFailure { error ->
+            ModuleDebugLog.w("GlassSoundbar", "Backdrop LiquidGlass RenderEffect build failed", error)
+        }.getOrNull()
     }
 
     private class SavedConfig(
@@ -272,7 +395,7 @@ internal object NativeLiquidGlass {
                     LiquidGlassScope.LAUNCHER -> 16
                     LiquidGlassScope.VOLUME -> LiquidGlassParams.blurRadius(role, style)
                 }
-                val targetBlur = (baseBlur * opticalParams.blurMultiplier).toInt().coerceIn(0, 80)
+                val targetBlur = (baseBlur * opticalParams.blurMultiplier).toInt().coerceIn(1, 80)
                 // Preserve live platformMixConfig for Control Center & Notifications so:
                 // 1) MixColorTileDrawable / MixColorPluginDrawable do not skip super.draw()
                 // 2) Live active/inactive overlay colors can be sampled into uTint on every frame.
@@ -607,7 +730,8 @@ internal object NativeLiquidGlass {
     ) {
         val spec = LiquidGlassParams.profile(target.role, LiquidGlassStyle.IOS26)
         val p = target.opticalParams
-        val volumeTintOverride = target.scope == LiquidGlassScope.VOLUME && target.tintEnabled
+        val volumeTintOverride = target.scope == LiquidGlassScope.VOLUME &&
+            (target.tintEnabled || target.role == LiquidGlassSurfaceRole.SLIDER_PROGRESS)
         val tint = if (target.scope != LiquidGlassScope.VOLUME) {
             systemUiGlassTint(
                 sampledTintArgb, target.scope, target.role, target.opacityScale, target.tintEnabled, night,
@@ -667,9 +791,15 @@ internal object NativeLiquidGlass {
     ) {
         val spec = LiquidGlassParams.ios27Spec(target.role, night, target.tone, target.tintEnabled, target.opacityScale)
         val p = target.opticalParams
-        val volumeTintOverride = target.scope == LiquidGlassScope.VOLUME && target.tintEnabled
+        val volumeTintOverride = target.scope == LiquidGlassScope.VOLUME &&
+            (target.tintEnabled || target.role == LiquidGlassSurfaceRole.SLIDER_PROGRESS)
+        val tierRole = if (target.scope == LiquidGlassScope.CONTROL_CENTER || target.scope == LiquidGlassScope.NOTIFICATION) {
+            LiquidGlassSurfaceRole.PANEL
+        } else {
+            target.role
+        }
         val tier = if (target.scope != LiquidGlassScope.VOLUME || !volumeTintOverride) {
-            LiquidGlassParams.ios27TintProfile(target.opacityScale * 0.5f, night, target.role)
+            LiquidGlassParams.ios27TintProfile(target.opacityScale * 0.5f, night, tierRole)
         } else {
             null
         }
@@ -757,9 +887,10 @@ internal object NativeLiquidGlass {
         if (removed.manageConfig && removed.config != null) {
             val stillInUse = targets.values.any { it.manageConfig && it.config === removed.config }
             if (!stillInUse) {
-                savedConfigs.remove(removed.config)?.let(::restoreSavedConfig)
+                savedConfigs.remove(removed.config)?.let { restoreSavedConfig(it, drawable) }
             }
         }
+        removed.host.get()?.invalidate()
     }
 
     fun discardDisplayLists() {
@@ -996,14 +1127,21 @@ internal object NativeLiquidGlass {
             val veilB: Float
             val veilA: Float
             if (style == LiquidGlassStyle.IOS27) {
-                val tier = LiquidGlassParams.ios27TintProfile(scale * 0.5f, night, role)
+                val effectiveRole = if (scope == LiquidGlassScope.CONTROL_CENTER || scope == LiquidGlassScope.NOTIFICATION) {
+                    LiquidGlassSurfaceRole.PANEL
+                } else {
+                    role
+                }
+                val tier = LiquidGlassParams.ios27TintProfile(scale * 0.5f, night, effectiveRole)
                 veilR = tier.veilR
                 veilG = tier.veilG
                 veilB = tier.veilB
                 veilA = tier.veilAlpha
             } else if (scale > 0.01f || opticalParams.customTint) {
                 val t = (scale * 0.5f).coerceIn(0f, 1f)
-                val baseVeil = when (role) {
+                val baseVeil = if (scope == LiquidGlassScope.CONTROL_CENTER || scope == LiquidGlassScope.NOTIFICATION) {
+                    if (night) 0.13f else 0.25f
+                } else when (role) {
                     LiquidGlassSurfaceRole.BUTTON,
                     LiquidGlassSurfaceRole.SLIDER_TRACK,
                     LiquidGlassSurfaceRole.SLIDER_PROGRESS -> if (night) 0.16f else 0.30f
@@ -1056,16 +1194,52 @@ internal object NativeLiquidGlass {
         return changed
     }
 
-    private fun restoreSavedConfig(saved: SavedConfig) {
+    private fun restoreSavedConfig(saved: SavedConfig, drawable: Drawable? = null) {
         runCatching {
-            saved.original.applyTo(saved.config)
+            val liveMix = runCatching { Reflect.call(saved.config, "getPlatformMixConfig") }.getOrNull()
+            saved.original.applyTo(saved.config, preservePlatformMix = saved.preservePlatformMix)
             if (saved.hasPlatformLight) {
                 Reflect.call(saved.config, "setGradientStrokeLineParam", saved.stroke)
                 Reflect.call(saved.config, "setOpticsParams", saved.optics)
                 Reflect.call(saved.config, "setInnerShadowParams", saved.innerShadow)
             }
+            val effectiveMix = if (saved.preservePlatformMix) liveMix else saved.original.platformMix
+            val clearMix = clearMixConfig(saved.proxy.javaClass.classLoader)
+            // clearPlatformShader() directly wiped BlurDrawable.shaderBlendParams and set
+            // enableBlurShader=false while keeping config.platformMixConfig unchanged when
+            // preservePlatformMix=true. Bounce platformMixConfig through None so
+            // PlatformBlurDrawable.applyBlurConfig() rebuilds shaderBlendParams, stroke,
+            // and inner shadow cleanly from the live mix config.
+            if (saved.preservePlatformMix && clearMix != null && effectiveMix != null && effectiveMix !== clearMix) {
+                runCatching {
+                    Reflect.call(saved.config, "setPlatformMixConfig", clearMix)
+                    Reflect.call(saved.proxy, "applyBlurConfig")
+                    Reflect.call(saved.config, "setPlatformMixConfig", effectiveMix)
+                }
+            }
+            restoreProxyPlatformShader(saved.proxy, drawable, enableShader = effectiveMix != null && effectiveMix !== clearMix)
             Reflect.call(saved.proxy, "applyBlurConfig")
+            if (effectiveMix != null && effectiveMix !== clearMix) {
+                restoreProxyPlatformShader(saved.proxy, drawable, enableShader = true)
+            }
         }.onFailure { ModuleDebugLog.w("GlassSoundbar", "LiquidGlass config restore failed", it) }
+    }
+
+    private fun restoreProxyPlatformShader(proxy: Any, drawable: Drawable?, enableShader: Boolean) {
+        if (DeviceProfile.current != DeviceProfile.ONEPLUS_15) return
+        val candidates = LinkedHashSet<Any>()
+        runCatching { Reflect.call(proxy, "getCachePlatformStaticBlurDrawable") }.getOrNull()?.let(candidates::add)
+        if (drawable != null && drawable.javaClass.simpleName == "PlatformBlurDrawable") {
+            candidates.add(drawable)
+        }
+        candidates.forEach { actual ->
+            runCatching {
+                val renderer = Reflect.call(actual, "getBlurDrawable") ?: return@runCatching
+                if (enableShader) {
+                    Reflect.call(renderer, "setEnableBlurShader", true)
+                }
+            }
+        }
     }
 
     private fun findAutoBlurDrawable(view: View): Drawable? {

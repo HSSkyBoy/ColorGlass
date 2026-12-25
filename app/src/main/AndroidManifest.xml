@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <queries>
         <package android:name="org.lsposed.manager" />
         <package android:name="com.android.shell" />
@@ -38,6 +39,9 @@
             android:exported="false" />
         <activity
             android:name=".SystemUiGlassActivity"
+            android:exported="false" />
+        <activity
+            android:name=".LiquidGlassFeatureActivity"
             android:exported="false" />
         <activity
             android:name=".ShadeBackdropActivity"

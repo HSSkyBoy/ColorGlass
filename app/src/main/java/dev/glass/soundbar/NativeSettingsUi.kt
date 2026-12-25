@@ -356,20 +356,21 @@ internal fun NativeCouiBottomSheet(
 }
 
 @Composable
-internal fun NativeMaterialPopupMenu(
+internal fun NativeOptionPopupMenu(
     expanded: Boolean,
     anchorView: View?,
-    selected: MaterialStyle,
-    onSelect: (MaterialStyle) -> Unit,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
-    val items = remember(selected) {
-        MaterialStyle.entries.mapIndexed { index, style ->
+    val items = remember(options, selectedIndex) {
+        options.mapIndexed { index, title ->
             CouiMenuItem(
                 id = index,
-                title = style.title,
+                title = title,
                 checkable = true,
-                checked = style == selected,
+                checked = index == selectedIndex,
             )
         }
     }
@@ -378,7 +379,7 @@ internal fun NativeMaterialPopupMenu(
         anchorView = anchorView,
         items = items,
         onItemClick = { id ->
-            MaterialStyle.entries.getOrNull(id)?.let(onSelect)
+            if (id in options.indices) onSelect(id)
             onDismissRequest()
         },
         onDismissRequest = onDismissRequest,
@@ -386,6 +387,25 @@ internal fun NativeMaterialPopupMenu(
             android.util.Log.w("GlassSoundbar", "COUI popup failed", error)
             onDismissRequest()
         },
+    )
+}
+
+@Composable
+internal fun NativeMaterialPopupMenu(
+    expanded: Boolean,
+    anchorView: View?,
+    selected: MaterialStyle,
+    onSelect: (MaterialStyle) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    val options = remember { MaterialStyle.entries.map { it.title } }
+    NativeOptionPopupMenu(
+        expanded = expanded,
+        anchorView = anchorView,
+        options = options,
+        selectedIndex = MaterialStyle.entries.indexOf(selected),
+        onSelect = { id -> MaterialStyle.entries.getOrNull(id)?.let(onSelect) },
+        onDismissRequest = onDismissRequest,
     )
 }
 

@@ -3,6 +3,8 @@
     <string name="app_name">Volume Panel</string>
 
     <!-- Bottom tabs -->
+    <string name="tab_home">Home</string>
+    <string name="tab_home_title">Home</string>
     <string name="tab_panel">Features</string>
     <string name="tab_panel_title">Features</string>
     <string name="volume_panel_title">Volume Panel</string>
@@ -19,6 +21,14 @@
     <string name="section_liquid_glass_params">Parameter Adjustments</string>
     <string name="shade_backdrop_page_title">Notifications &amp; Control Center</string>
     <string name="notification_liquid_glass_title">System Notifications</string>
+    <string name="heads_up_liquid_glass_title">Heads-Up Notifications</string>
+    <string name="test_heads_up_action">Send Test Heads-Up Notification</string>
+    <string name="test_heads_up_notif_channel">Heads-Up Test</string>
+    <string name="test_heads_up_notif_title">Liquid Glass Heads-Up Test</string>
+    <string name="test_heads_up_notif_body">Previewing heads-up Liquid Glass effect. Tap to dismiss.</string>
+    <string name="test_heads_up_permission_denied">Please grant notification permission first</string>
+    <string name="fluid_cloud_liquid_glass_title">Fluid Cloud Expanded</string>
+    <string name="fluid_cloud_top_gradient_title">Fluid Cloud Top Dark Gradient</string>
     <string name="control_center_liquid_glass_title">Control Center</string>
     <string name="lockscreen_liquid_glass_title">Lock Screen</string>
     <string name="shade_glass_white_veil_title">Translucent White Veil</string>
@@ -41,6 +51,11 @@
 
     <!-- Material & Adjustments -->
     <string name="row_material">Material</string>
+    <string name="row_glass_blur_fps">Sampling Rate</string>
+    <string name="blur_fps_static">Static</string>
+    <string name="blur_fps_30">30 Hz</string>
+    <string name="blur_fps_60">60 Hz</string>
+    <string name="blur_fps_120">120 Hz</string>
     <string name="row_tone">Base Tint</string>
     <string name="row_dispersion">Dispersion</string>
     <string name="row_border_highlight">Edge Highlight</string>
@@ -142,9 +157,17 @@
     <string name="liquid_glass_preview_headline">Welcome to Apple Park</string>
     <string name="liquid_glass_preview_subtitle">Cupertino, California</string>
     <string name="liquid_glass_preview_body">Explore the design and history of Apple Park, and take in its unique natural beauty.</string>
+    <string name="liquid_glass_preview_architecture">Architecture</string>
+    <string name="liquid_glass_preview_architecture_body">Apple Park was designed for walking and exploring. Its open spaces connect the buildings to the landscape around them.</string>
+    <string name="liquid_glass_preview_pond">The Pond</string>
+    <string name="liquid_glass_preview_pond_body">Surrounded by trees, with water lapping at the shore, the pond is one of the quietest corners of the park.</string>
+    <string name="liquid_glass_preview_rainbow">The Rainbow</string>
+    <string name="liquid_glass_preview_rainbow_body">The rainbow is one of the most recognizable sights at Apple Park. It brings joy to everyone who sees it.</string>
     <string name="liquid_glass_preview_search">Search</string>
     <string name="liquid_glass_tint_caption">Clear is more transparent, while Tinted increases opacity to improve contrast for content and controls.</string>
     <string name="liquid_glass_tint_disabled_by_custom">To link this slider again, reset Tint Opacity in Custom Parameters.</string>
+    <string name="liquid_glass_tint_disabled_by_blur">To link this slider again, reset Blur Radius in Custom Parameters.</string>
+    <string name="liquid_glass_tint_disabled_by_both">To link this slider again, reset Blur Radius and Tint Opacity in Custom Parameters.</string>
     <string name="liquid_glass_mode_clear">More Transparent</string>
     <string name="liquid_glass_mode_balanced">Default</string>
     <string name="liquid_glass_mode_tinted">More Tinted</string>

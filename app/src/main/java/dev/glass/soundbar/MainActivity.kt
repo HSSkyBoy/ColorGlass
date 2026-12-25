@@ -97,6 +97,7 @@ private fun ActivationPage(activity: MainActivity) {
     var active by remember { mutableStateOf(ActivationStatus.isReady()) }
     var scopeSnapshot by remember { mutableStateOf(ActivationStatus.scopeSnapshot()) }
     var settings by remember { mutableStateOf(PanelSettings.local(context)) }
+    var appGlassSettings by remember { mutableStateOf(AppAppearance.glassSettings(context)) }
     var launcherVisible by remember { mutableStateOf(LauncherIcon.isVisible(context)) }
     var logSizeBytes by remember { mutableLongStateOf(PanelSettings.debugLogSizeBytes(context)) }
     var logInspectorVisible by rememberSaveable { mutableStateOf(false) }
@@ -110,6 +111,7 @@ private fun ActivationPage(activity: MainActivity) {
     var modalOrigin by remember { mutableStateOf(Offset.Zero) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val activeTab = tab.coerceIn(0, SettingsTab.entries.lastIndex)
+    val homeScroll = rememberScrollState()
     val panelScroll = rememberScrollState()
     val settingsScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -130,15 +132,15 @@ private fun ActivationPage(activity: MainActivity) {
         settings = value
         PanelSettings.save(context, value)
     }
-    LaunchedEffect(appearance.material) {
-        if (settings.materialStyle() != appearance.material) {
-            saveSettings(settings.withMaterialStyle(appearance.material))
-        }
-    }
     DisposableEffect(Unit) {
         val listener: () -> Unit = { settings = PanelSettings.local(context) }
+        val appGlassListener: () -> Unit = { appGlassSettings = AppAppearance.glassSettings(context) }
         PanelSettings.addLocalListener(listener)
-        onDispose { PanelSettings.removeLocalListener(listener) }
+        AppAppearance.addGlassListener(appGlassListener)
+        onDispose {
+            PanelSettings.removeLocalListener(listener)
+            AppAppearance.removeGlassListener(appGlassListener)
+        }
     }
 
     val saveLogLauncher = rememberLauncherForActivityResult(
@@ -213,6 +215,7 @@ private fun ActivationPage(activity: MainActivity) {
     LaunchedEffect(Unit) {
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             settings = PanelSettings.local(context)
+            appGlassSettings = AppAppearance.glassSettings(context)
             while (true) {
                 active = ActivationStatus.isReady()
                 scopeSnapshot = ActivationStatus.scopeSnapshot()
@@ -225,7 +228,11 @@ private fun ActivationPage(activity: MainActivity) {
     SettingsPageTheme(dark) {
         ConfigureSoundbarSystemBars(activity, dark)
         SettingsPageScaffold(
-            scrollState = if (activeTab == 0) panelScroll else settingsScroll,
+            scrollState = when (activeTab) {
+                0 -> homeScroll
+                1 -> panelScroll
+                else -> settingsScroll
+            },
             dark = dark,
             onRestart = { restartConfirmVisible = true },
             selectedTabIndex = activeTab,
@@ -298,7 +305,6 @@ private fun ActivationPage(activity: MainActivity) {
                     val targetMaterial = appearance.material
                     val onSelectMaterial: (MaterialStyle) -> Unit = { style ->
                         appearance.onMaterialChange(style)
-                        saveSettings(settings.withMaterialStyle(style))
                     }
                     if (appearance.native != null) {
                         NativeMaterialPopupMenu(
@@ -345,25 +351,20 @@ private fun ActivationPage(activity: MainActivity) {
                 Ios27PageContent(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(if (page == 0) panelScroll else settingsScroll)
+                        .verticalScroll(
+                            when (page) {
+                                0 -> homeScroll
+                                1 -> panelScroll
+                                else -> settingsScroll
+                            },
+                        )
                         .padding(top = topPadding, bottom = 108.dp),
                 ) {
                     Ios27PageHeader(stringResource(SettingsTab.entries[page].titleRes), compact = false)
                     when (page) {
-                        0 -> PanelTabContent(
-                            settings = settings,
-                            onOpenVolumePanel = { activity.startActivity(VolumePanelActivity.createIntent(activity)) },
-                            onOpenSystemUiGlass = { activity.startActivity(SystemUiGlassActivity.createIntent(activity)) },
-                        )
-                        else -> SettingsTabContent(
-                            settings = settings,
+                        0 -> HomeTabContent(
                             active = active,
                             scopeSnapshot = scopeSnapshot,
-                            launcherVisible = launcherVisible,
-                            logSizeBytes = logSizeBytes,
-                            settingsMaterial = appearance.material,
-                            hideMaterialValue = appearance.native == null && popupMounted,
-                            onChange = ::saveSettings,
                             onRequestScope = {
                                 ActivationStatus.requestGameScope(context) { error ->
                                     activity.runOnUiThread {
@@ -373,6 +374,21 @@ private fun ActivationPage(activity: MainActivity) {
                                     }
                                 }
                             },
+                            onOpenSponsor = { activity.startActivity(SponsorActivity.createIntent(activity)) },
+                        )
+                        1 -> PanelTabContent(
+                            settings = settings,
+                            onOpenVolumePanel = { activity.startActivity(VolumePanelActivity.createIntent(activity)) },
+                            onOpenSystemUiGlass = { activity.startActivity(SystemUiGlassActivity.createIntent(activity)) },
+                        )
+                        else -> SettingsTabContent(
+                            settings = settings,
+                            appGlassSettings = appGlassSettings,
+                            launcherVisible = launcherVisible,
+                            logSizeBytes = logSizeBytes,
+                            settingsMaterial = appearance.material,
+                            hideMaterialValue = appearance.native == null && popupMounted,
+                            onChange = ::saveSettings,
                             onLauncherVisibleChange = { visible ->
                                 LauncherIcon.setVisible(context, visible)
                                 launcherVisible = LauncherIcon.isVisible(context)
@@ -384,14 +400,17 @@ private fun ActivationPage(activity: MainActivity) {
                                 if (appearance.native == null && settingsAnchorRect != Rect.Zero) popupMounted = true
                                 popupTarget = MaterialPopupTarget.SETTINGS
                             },
-                            onOpenLiquidGlass = { activity.startActivity(LiquidGlassActivity.createIntent(activity)) },
+                            onOpenAppLiquidGlass = {
+                                activity.startActivity(
+                                    LiquidGlassActivity.createIntent(activity, LiquidGlassConfigTarget.APP),
+                                )
+                            },
                             onExportConfig = { exportConfigLauncher.launch("soundbar-config.json") },
                             onImportConfig = { importConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                             onRequestResetAll = { resetConfirmVisible = true },
                             onOpenLogLevel = { logInspectorVisible = true },
                             onExportLog = { saveLogLauncher.launch("soundbar-debug.log") },
                             onRequestClearLog = { clearLogConfirmVisible = true },
-                            onOpenSponsor = { activity.startActivity(SponsorActivity.createIntent(activity)) },
                         )
                     }
                 }
@@ -474,8 +493,8 @@ internal fun SettingsPageTheme(dark: Boolean, content: @Composable () -> Unit) {
     var settingsRevision by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
         val listener: () -> Unit = { settingsRevision += 1 }
-        PanelSettings.addLocalListener(listener)
-        onDispose { PanelSettings.removeLocalListener(listener) }
+        AppAppearance.addGlassListener(listener)
+        onDispose { AppAppearance.removeGlassListener(listener) }
     }
     val appearance = LocalSettingsAppearance.current
     val activeStyle = when (appearance.material) {
@@ -483,7 +502,7 @@ internal fun SettingsPageTheme(dark: Boolean, content: @Composable () -> Unit) {
         else -> LiquidGlassStyle.IOS27
     }
     val opticalState = remember(settingsRevision, activeStyle) {
-        val s = PanelSettings.local(context)
+        val s = AppAppearance.glassSettings(context)
         InAppGlassOpticalState(
             style = activeStyle,
             params = s.effectiveOpticalParams(activeStyle),

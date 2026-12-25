@@ -2,14 +2,21 @@ package dev.glass.soundbar
 
 import android.view.View
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.Icon
 import androidx.compose.material.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -246,14 +253,14 @@ internal fun PanelAdjustmentControls(
 }
 
 @Composable
-internal fun MaterialPopupValue(selected: MaterialStyle, color: Color, modifier: Modifier = Modifier) {
+internal fun OptionPopupValue(text: String, color: Color, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = selected.title,
+            text = text,
             style = Ios27Tokens.Type.Body,
             color = color,
             maxLines = 1,
@@ -267,8 +274,9 @@ internal fun MaterialPopupValue(selected: MaterialStyle, color: Color, modifier:
 }
 
 @Composable
-internal fun MaterialPopupRow(
-    selected: MaterialStyle,
+internal fun OptionPopupRow(
+    title: String,
+    valueText: String,
     hideValue: Boolean = false,
     onAnchorRect: (Rect) -> Unit,
     onAnchorView: (View) -> Unit,
@@ -278,7 +286,7 @@ internal fun MaterialPopupRow(
     val colors = LocalIos27PageColors.current
     val nativeSession = LocalSettingsAppearance.current.native
     Ios27ListRow(
-        title = stringResource(R.string.row_material),
+        title = title,
         disclosure = false,
         onClick = onClick,
         trailing = {
@@ -294,13 +302,38 @@ internal fun MaterialPopupRow(
                         onRelease = onAnchorViewRelease,
                     )
                 }
-                MaterialPopupValue(
-                    selected = selected,
+                OptionPopupValue(
+                    text = valueText,
                     color = colors.secondaryLabel,
                     modifier = Modifier.graphicsLayer { alpha = if (hideValue) 0f else 1f },
                 )
             }
         },
+    )
+}
+
+@Composable
+internal fun MaterialPopupValue(selected: MaterialStyle, color: Color, modifier: Modifier = Modifier) {
+    OptionPopupValue(text = selected.title, color = color, modifier = modifier)
+}
+
+@Composable
+internal fun MaterialPopupRow(
+    selected: MaterialStyle,
+    hideValue: Boolean = false,
+    onAnchorRect: (Rect) -> Unit,
+    onAnchorView: (View) -> Unit,
+    onAnchorViewRelease: (View) -> Unit,
+    onClick: () -> Unit,
+) {
+    OptionPopupRow(
+        title = stringResource(R.string.row_material),
+        valueText = selected.title,
+        hideValue = hideValue,
+        onAnchorRect = onAnchorRect,
+        onAnchorView = onAnchorView,
+        onAnchorViewRelease = onAnchorViewRelease,
+        onClick = onClick,
     )
 }
 
@@ -397,6 +430,54 @@ internal fun SettingSwitchRow(title: String, checked: Boolean, onCheckedChange: 
             modifier = Modifier.semantics { contentDescription = title },
         )
     })
+}
+
+@Composable
+internal fun SettingSwitchDetailRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onClick: () -> Unit,
+) {
+    val colors = LocalIos27PageColors.current
+    val native = LocalSettingsAppearance.current.native != null
+    val backdrop = if (native || colors.group.alpha < 1f) null else rememberCanvasBackdrop { drawRect(colors.group) }
+    val light = colors.page != Ios27Tokens.PageDark
+    Ios27ListRow(
+        title = title,
+        onClick = onClick,
+        disclosure = false,
+        trailing = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.secondaryLabel,
+                    modifier = Modifier.size(20.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(22.dp)
+                        .background(colors.separator),
+                )
+                if (native) {
+                    NativeSettingsSwitch(title, checked, onCheckedChange)
+                } else {
+                    GlassSwitch(
+                        checked = checked,
+                        onCheckedChange = onCheckedChange,
+                        backdrop = backdrop,
+                        darkTheme = !light,
+                        modifier = Modifier.semantics { contentDescription = title },
+                    )
+                }
+            }
+        },
+    )
 }
 
 @Composable

@@ -17,13 +17,14 @@ class LiquidGlassCustomActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.decorView.isForceDarkAllowed = false
+        val target = LiquidGlassConfigTarget.fromKey(intent.getStringExtra(EXTRA_TARGET))
         setContent {
             val dark = isSystemInDarkTheme()
             SettingsAppearanceHost(this) {
                 CompositionLocalProvider(LocalIos27ListTypography provides SettingsListTypography) {
                     SettingsPageTheme(dark) {
                         ConfigureSoundbarSystemBars(this, dark)
-                        LiquidGlassCustomPage(dark = dark, onBack = { finish() })
+                        LiquidGlassCustomPage(dark = dark, target = target, onBack = { finish() })
                     }
                 }
             }
@@ -31,6 +32,12 @@ class LiquidGlassCustomActivity : ComponentActivity() {
     }
 
     companion object {
-        fun createIntent(context: Context): Intent = Intent(context, LiquidGlassCustomActivity::class.java)
+        private const val EXTRA_TARGET = "liquid_glass_target"
+
+        fun createIntent(
+            context: Context,
+            target: LiquidGlassConfigTarget = LiquidGlassConfigTarget.HOOK,
+        ): Intent = Intent(context, LiquidGlassCustomActivity::class.java)
+            .putExtra(EXTRA_TARGET, target.key)
     }
 }

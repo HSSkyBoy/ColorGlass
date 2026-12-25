@@ -42,12 +42,15 @@ internal fun PanelTabContent(
     onOpenSystemUiGlass: () -> Unit,
 ) {
     val activeGlassCount = listOf(
+        settings.liquidGlassMaterial,
         settings.notificationLiquidGlass,
+        settings.headsUpLiquidGlass,
+        settings.fluidCloudLiquidGlass,
         settings.controlCenterLiquidGlass,
         settings.lockscreenLiquidGlass,
         settings.launcherLiquidGlass,
     ).count { it }
-    val systemUiDetail = if (activeGlassCount > 0) "$activeGlassCount/4" else null
+    val systemUiDetail = if (activeGlassCount > 0) "$activeGlassCount/7" else null
     Ios27ListSection {
         SettingsListRows(HomeSectionRow.entries) { row ->
             when (row) {
@@ -146,37 +149,19 @@ internal fun ShortcutsTabContent(
     }
 }
 
-private enum class ModuleSectionRow { STATUS, SCOPES, ENABLED, ICON }
+private enum class HomeStatusSectionRow { STATUS, SCOPES }
+private enum class ModuleSectionRow { ENABLED, ICON }
 private enum class InterfaceSectionRow { MATERIAL, LIQUID_GLASS }
 private enum class ConfigSectionRow { EXPORT, IMPORT, RESET }
 private enum class LogSectionRow { LEVEL, EXPORT, CLEAR }
 
 @Composable
-internal fun SettingsTabContent(
-    settings: PanelSettings,
+internal fun HomeTabContent(
     active: Boolean,
     scopeSnapshot: ActivationStatus.ScopeSnapshot,
-    launcherVisible: Boolean,
-    logSizeBytes: Long,
-    settingsMaterial: MaterialStyle,
-    hideMaterialValue: Boolean,
-    onChange: (PanelSettings) -> Unit,
     onRequestScope: () -> Unit,
-    onLauncherVisibleChange: (Boolean) -> Unit,
-    onSettingsAnchorRect: (Rect) -> Unit,
-    onSettingsAnchorView: (View) -> Unit,
-    onSettingsAnchorViewRelease: (View) -> Unit,
-    onOpenSettingsMaterialMenu: () -> Unit,
-    onOpenLiquidGlass: () -> Unit,
-    onExportConfig: () -> Unit,
-    onImportConfig: () -> Unit,
-    onRequestResetAll: () -> Unit,
-    onOpenLogLevel: () -> Unit,
-    onExportLog: () -> Unit,
-    onRequestClearLog: () -> Unit,
     onOpenSponsor: () -> Unit,
 ) {
-    val context = LocalContext.current
     val scopeDetail = if (!scopeSnapshot.connected) {
         stringResource(R.string.scope_disconnected)
     } else {
@@ -187,21 +172,84 @@ internal fun SettingsTabContent(
             stringResource(R.string.scope_launcher) to scopeSnapshot.launcher,
         ).joinToString(" · ") { (name, ok) -> "$name ${if (ok) "✓" else "✕"}" }
     }
+    val allScopesReady = scopeSnapshot.systemUi && scopeSnapshot.systemFramework &&
+        scopeSnapshot.gameSpace && scopeSnapshot.launcher
     Ios27ListSection(title = stringResource(R.string.section_module)) {
-        SettingsListRows(ModuleSectionRow.entries) { row ->
+        SettingsListRows(HomeStatusSectionRow.entries) { row ->
             when (row) {
-                ModuleSectionRow.STATUS -> Ios27ListRow(
+                HomeStatusSectionRow.STATUS -> Ios27ListRow(
                     title = stringResource(R.string.row_lsposed),
                     detail = stringResource(if (active) R.string.status_ready else R.string.status_inactive),
                     onClick = if (active) null else onRequestScope,
                     disclosure = !active,
                 )
-                ModuleSectionRow.SCOPES -> Ios27ListRow(
+                HomeStatusSectionRow.SCOPES -> Ios27ListRow(
                     title = stringResource(R.string.row_scope_details),
                     detail = scopeDetail,
-                    onClick = if (scopeSnapshot.systemUi && scopeSnapshot.systemFramework && scopeSnapshot.gameSpace && scopeSnapshot.launcher) null else onRequestScope,
-                    disclosure = !(scopeSnapshot.systemUi && scopeSnapshot.systemFramework && scopeSnapshot.gameSpace && scopeSnapshot.launcher),
+                    onClick = if (allScopesReady) null else onRequestScope,
+                    disclosure = !allScopesReady,
                 )
+            }
+        }
+    }
+    Ios27ListSection(title = stringResource(R.string.section_support)) {
+        Ios27ListRow(
+            title = stringResource(R.string.row_sponsor),
+            onClick = onOpenSponsor,
+        )
+    }
+    Ios27ListSection(title = stringResource(R.string.section_about)) {
+        val colors = LocalIos27PageColors.current
+        SettingsListRows(
+            listOf(
+                stringResource(R.string.about_module_version) to BuildConfig.VERSION_NAME,
+                stringResource(R.string.about_system) to "Android ${Build.VERSION.RELEASE}",
+                stringResource(R.string.about_system_version) to Build.DISPLAY.removePrefix("${Build.MODEL}_"),
+                stringResource(R.string.about_device_model) to "${Build.MANUFACTURER} ${Build.MODEL}",
+            ),
+        ) { (title, value) ->
+            Ios27ListRow(
+                title = title,
+                trailing = {
+                    Text(
+                        value,
+                        color = colors.secondaryLabel,
+                        style = Ios27Tokens.Type.Body,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(max = 200.dp),
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SettingsTabContent(
+    settings: PanelSettings,
+    appGlassSettings: PanelSettings,
+    launcherVisible: Boolean,
+    logSizeBytes: Long,
+    settingsMaterial: MaterialStyle,
+    hideMaterialValue: Boolean,
+    onChange: (PanelSettings) -> Unit,
+    onLauncherVisibleChange: (Boolean) -> Unit,
+    onSettingsAnchorRect: (Rect) -> Unit,
+    onSettingsAnchorView: (View) -> Unit,
+    onSettingsAnchorViewRelease: (View) -> Unit,
+    onOpenSettingsMaterialMenu: () -> Unit,
+    onOpenAppLiquidGlass: () -> Unit,
+    onExportConfig: () -> Unit,
+    onImportConfig: () -> Unit,
+    onRequestResetAll: () -> Unit,
+    onOpenLogLevel: () -> Unit,
+    onExportLog: () -> Unit,
+    onRequestClearLog: () -> Unit,
+) {
+    val context = LocalContext.current
+    Ios27ListSection(title = stringResource(R.string.section_module)) {
+        SettingsListRows(ModuleSectionRow.entries) { row ->
+            when (row) {
                 ModuleSectionRow.ENABLED -> SettingSwitchRow(stringResource(R.string.row_enable_module), settings.enabled) {
                     onChange(settings.copy(enabled = it))
                 }
@@ -209,9 +257,9 @@ internal fun SettingsTabContent(
             }
         }
     }
-    val liquidGlassDetail = when {
-        settings.shadeOverlayOpacity < 0.48f -> stringResource(R.string.liquid_glass_mode_clear)
-        settings.shadeOverlayOpacity > 0.52f -> stringResource(R.string.liquid_glass_mode_tinted)
+    val appLiquidGlassDetail = when {
+        appGlassSettings.shadeOverlayOpacity < 0.48f -> stringResource(R.string.liquid_glass_mode_clear)
+        appGlassSettings.shadeOverlayOpacity > 0.52f -> stringResource(R.string.liquid_glass_mode_tinted)
         else -> stringResource(R.string.liquid_glass_mode_balanced)
     }
     Ios27ListSection(title = stringResource(R.string.section_interface)) {
@@ -227,8 +275,8 @@ internal fun SettingsTabContent(
                 )
                 InterfaceSectionRow.LIQUID_GLASS -> Ios27ListRow(
                     title = stringResource(R.string.liquid_glass_page_title),
-                    detail = liquidGlassDetail,
-                    onClick = onOpenLiquidGlass,
+                    detail = appLiquidGlassDetail,
+                    onClick = onOpenAppLiquidGlass,
                 )
             }
         }
@@ -277,36 +325,6 @@ internal fun SettingsTabContent(
             }
         }
     }
-    Ios27ListSection(title = stringResource(R.string.section_support)) {
-        Ios27ListRow(
-            title = stringResource(R.string.row_sponsor),
-            onClick = onOpenSponsor,
-        )
-    }
-    Ios27ListSection(title = stringResource(R.string.section_about)) {
-        val colors = LocalIos27PageColors.current
-        SettingsListRows(
-            listOf(
-                stringResource(R.string.about_module_version) to BuildConfig.VERSION_NAME,
-                stringResource(R.string.about_system) to "Android ${Build.VERSION.RELEASE}",
-                stringResource(R.string.about_system_version) to Build.DISPLAY.removePrefix("${Build.MODEL}_"),
-                stringResource(R.string.about_device_model) to "${Build.MANUFACTURER} ${Build.MODEL}",
-            ),
-        ) { (title, value) ->
-            Ios27ListRow(
-                title = title,
-                trailing = {
-                    Text(
-                        value,
-                        color = colors.secondaryLabel,
-                        style = Ios27Tokens.Type.Body,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.widthIn(max = 200.dp),
-                    )
-                },
-            )
-        }
-    }
 }
 
 @Composable
@@ -343,28 +361,72 @@ private fun MaterialSection(
     }
 }
 
-private enum class SystemUiGlassSwitchRow { NOTIFICATION, CONTROL_CENTER, LOCKSCREEN, LAUNCHER }
-private enum class SystemUiGlassParamRow { RADIUS, SHADE_BACKDROP }
+private enum class SystemUiGlassSwitchRow {
+    VOLUME_PANEL, NOTIFICATION, HEADS_UP, FLUID_CLOUD, CONTROL_CENTER, LOCKSCREEN, LAUNCHER
+}
+private enum class SystemUiGlassParamRow { GLASS_STYLE, BLUR_FPS, LIQUID_GLASS, RADIUS }
 private enum class ShadeBackdropRow { SHADE_TONE, SHADE_OPACITY, SHADE_BLUR }
+
+@Composable
+internal fun glassBlurFpsLabel(mode: GlassBlurFps): String = when (mode) {
+    GlassBlurFps.STATIC -> stringResource(R.string.blur_fps_static)
+    GlassBlurFps.FPS_30 -> stringResource(R.string.blur_fps_30)
+    GlassBlurFps.FPS_60 -> stringResource(R.string.blur_fps_60)
+    GlassBlurFps.FPS_120 -> stringResource(R.string.blur_fps_120)
+}
 
 @Composable
 internal fun SystemUiLiquidGlassSection(
     settings: PanelSettings,
+    hideMaterialValue: Boolean = false,
+    hideFpsValue: Boolean = false,
     onChange: (PanelSettings) -> Unit,
-    onOpenShadeBackdrop: () -> Unit,
+    onMaterialAnchorRect: (Rect) -> Unit = {},
+    onMaterialAnchorView: (View) -> Unit = {},
+    onMaterialAnchorViewRelease: (View) -> Unit = {},
+    onOpenMaterialMenu: () -> Unit = {},
+    onFpsAnchorRect: (Rect) -> Unit = {},
+    onFpsAnchorView: (View) -> Unit = {},
+    onFpsAnchorViewRelease: (View) -> Unit = {},
+    onOpenFpsMenu: () -> Unit = {},
+    onOpenLiquidGlass: () -> Unit,
+    onOpenVolumePanel: () -> Unit,
+    onOpenFeature: (LiquidGlassFeature) -> Unit,
 ) {
     var radiusDp by remember(settings.glassCornerRadiusDp) { mutableStateOf(settings.glassCornerRadiusDp) }
     Ios27ListSection(title = stringResource(R.string.section_liquid_glass_switches)) {
         SettingsListRows(SystemUiGlassSwitchRow.entries) { row ->
             when (row) {
-                SystemUiGlassSwitchRow.NOTIFICATION -> SettingSwitchRow(
+                SystemUiGlassSwitchRow.VOLUME_PANEL -> SettingSwitchDetailRow(
+                    title = stringResource(R.string.volume_panel_title),
+                    checked = settings.liquidGlassMaterial,
+                    onCheckedChange = { onChange(settings.copy(liquidGlassMaterial = it)) },
+                    onClick = onOpenVolumePanel,
+                )
+                SystemUiGlassSwitchRow.NOTIFICATION -> SettingSwitchDetailRow(
                     title = stringResource(R.string.notification_liquid_glass_title),
                     checked = settings.notificationLiquidGlass,
-                ) { onChange(settings.copy(notificationLiquidGlass = it)) }
-                SystemUiGlassSwitchRow.CONTROL_CENTER -> SettingSwitchRow(
+                    onCheckedChange = { onChange(settings.copy(notificationLiquidGlass = it)) },
+                    onClick = { onOpenFeature(LiquidGlassFeature.NOTIFICATION) },
+                )
+                SystemUiGlassSwitchRow.HEADS_UP -> SettingSwitchDetailRow(
+                    title = stringResource(R.string.heads_up_liquid_glass_title),
+                    checked = settings.headsUpLiquidGlass,
+                    onCheckedChange = { onChange(settings.copy(headsUpLiquidGlass = it)) },
+                    onClick = { onOpenFeature(LiquidGlassFeature.HEADS_UP) },
+                )
+                SystemUiGlassSwitchRow.FLUID_CLOUD -> SettingSwitchDetailRow(
+                    title = stringResource(R.string.fluid_cloud_liquid_glass_title),
+                    checked = settings.fluidCloudLiquidGlass,
+                    onCheckedChange = { onChange(settings.copy(fluidCloudLiquidGlass = it)) },
+                    onClick = { onOpenFeature(LiquidGlassFeature.FLUID_CLOUD) },
+                )
+                SystemUiGlassSwitchRow.CONTROL_CENTER -> SettingSwitchDetailRow(
                     title = stringResource(R.string.control_center_liquid_glass_title),
                     checked = settings.controlCenterLiquidGlass,
-                ) { onChange(settings.copy(controlCenterLiquidGlass = it)) }
+                    onCheckedChange = { onChange(settings.copy(controlCenterLiquidGlass = it)) },
+                    onClick = { onOpenFeature(LiquidGlassFeature.CONTROL_CENTER) },
+                )
                 SystemUiGlassSwitchRow.LOCKSCREEN -> SettingSwitchRow(
                     title = stringResource(R.string.lockscreen_liquid_glass_title),
                     checked = settings.lockscreenLiquidGlass,
@@ -376,9 +438,38 @@ internal fun SystemUiLiquidGlassSection(
             }
         }
     }
+    val liquidGlassDetail = when {
+        settings.shadeOverlayOpacity < 0.48f -> stringResource(R.string.liquid_glass_mode_clear)
+        settings.shadeOverlayOpacity > 0.52f -> stringResource(R.string.liquid_glass_mode_tinted)
+        else -> stringResource(R.string.liquid_glass_mode_balanced)
+    }
+    val currentFps = GlassBlurFps.fromFps(settings.glassBlurFps)
     Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
         SettingsListRows(SystemUiGlassParamRow.entries) { row ->
             when (row) {
+                SystemUiGlassParamRow.GLASS_STYLE -> OptionPopupRow(
+                    title = stringResource(R.string.row_material),
+                    valueText = settings.glassStyle.title,
+                    hideValue = hideMaterialValue,
+                    onAnchorRect = onMaterialAnchorRect,
+                    onAnchorView = onMaterialAnchorView,
+                    onAnchorViewRelease = onMaterialAnchorViewRelease,
+                    onClick = onOpenMaterialMenu,
+                )
+                SystemUiGlassParamRow.BLUR_FPS -> OptionPopupRow(
+                    title = stringResource(R.string.row_glass_blur_fps),
+                    valueText = glassBlurFpsLabel(currentFps),
+                    hideValue = hideFpsValue,
+                    onAnchorRect = onFpsAnchorRect,
+                    onAnchorView = onFpsAnchorView,
+                    onAnchorViewRelease = onFpsAnchorViewRelease,
+                    onClick = onOpenFpsMenu,
+                )
+                SystemUiGlassParamRow.LIQUID_GLASS -> Ios27ListRow(
+                    title = stringResource(R.string.liquid_glass_page_title),
+                    detail = liquidGlassDetail,
+                    onClick = onOpenLiquidGlass,
+                )
                 SystemUiGlassParamRow.RADIUS -> SettingsSlider(
                     title = if (radiusDp == 0) stringResource(R.string.glass_corner_radius_title)
                         else stringResource(R.string.glass_corner_radius_value, radiusDp),
@@ -391,10 +482,6 @@ internal fun SystemUiLiquidGlassSection(
                         onChange(settings.copy(glassCornerRadiusDp = 0))
                     },
                 )
-                SystemUiGlassParamRow.SHADE_BACKDROP -> Ios27ListRow(
-                    title = stringResource(R.string.shade_backdrop_page_title),
-                    onClick = onOpenShadeBackdrop,
-                )
             }
         }
     }
@@ -403,6 +490,7 @@ internal fun SystemUiLiquidGlassSection(
 @Composable
 internal fun ShadeBackdropControlsSection(
     settings: PanelSettings,
+    title: String? = null,
     onChange: (PanelSettings) -> Unit,
 ) {
     var shadeTone by remember(settings.shadeOverlayTone) {
@@ -414,7 +502,7 @@ internal fun ShadeBackdropControlsSection(
     var shadeBlur by remember(settings.shadeBlurScale) {
         mutableStateOf(settings.shadeBlurScale)
     }
-    Ios27ListSection {
+    Ios27ListSection(title = title) {
         SettingsListRows(ShadeBackdropRow.entries) { row ->
             when (row) {
                 ShadeBackdropRow.SHADE_TONE -> SettingsSlider(
