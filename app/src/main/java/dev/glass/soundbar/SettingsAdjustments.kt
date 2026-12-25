@@ -57,7 +57,7 @@ import dev.liquidglass.ios27.ios27PressedClickable
 
 internal enum class MaterialPopupTarget { PANEL, SETTINGS }
 
-internal enum class MaterialSectionRow { STYLE, TONE, DISPERSION, HIGHLIGHT }
+internal enum class MaterialSectionRow { STYLE, LIQUID_GLASS, TONE, DISPERSION, HIGHLIGHT }
 
 internal enum class PanelAdjustment(@param:StringRes val titleRes: Int) {
     TONE(R.string.row_tone),

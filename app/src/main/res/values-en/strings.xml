@@ -171,6 +171,8 @@
     <string name="liquid_glass_mode_clear">More Transparent</string>
     <string name="liquid_glass_mode_balanced">Default</string>
     <string name="liquid_glass_mode_tinted">More Tinted</string>
+    <string name="liquid_glass_follow_global">Follow Global</string>
+    <string name="liquid_glass_reset_to_global">Reset to Global</string>
     <string name="launcher_liquid_glass_title">Launcher Liquid Glass</string>
     <string name="scope_launcher">Launcher</string>
     <string name="cd_back">Back</string>

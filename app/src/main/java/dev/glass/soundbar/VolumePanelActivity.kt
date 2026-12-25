@@ -144,6 +144,11 @@ private fun VolumePanelPage(
                             settings = settings,
                             lifecycle = lifecycle,
                             onChange = ::saveSettings,
+                            onOpenLiquidGlass = {
+                                context.startActivity(
+                                    LiquidGlassActivity.createIntent(context, LiquidGlassConfigTarget.VOLUME_PANEL),
+                                )
+                            },
                             onOpenAdjustment = { adjustment ->
                                 if (adjustment == PanelAdjustment.TONE) {
                                     context.startActivity(ToneActivity.createIntent(context))

@@ -65,10 +65,13 @@ import dev.liquidglass.ios27.LocalIos27ListTypography
 import dev.liquidglass.ios27.LocalIos27PageColors
 
 enum class LiquidGlassFeature(val key: String) {
+    VOLUME_PANEL("volume"),
     NOTIFICATION("notification"),
     HEADS_UP("heads_up"),
     FLUID_CLOUD("fluid_cloud"),
-    CONTROL_CENTER("control_center");
+    CONTROL_CENTER("control_center"),
+    LOCKSCREEN("lockscreen"),
+    LAUNCHER("launcher");
 
     companion object {
         fun fromKey(key: String?): LiquidGlassFeature =
@@ -145,10 +148,13 @@ private fun LiquidGlassFeaturePage(feature: LiquidGlassFeature, dark: Boolean, o
     }
 
     val titleRes = when (feature) {
+        LiquidGlassFeature.VOLUME_PANEL -> R.string.volume_panel_title
         LiquidGlassFeature.NOTIFICATION -> R.string.notification_liquid_glass_title
         LiquidGlassFeature.HEADS_UP -> R.string.heads_up_liquid_glass_title
         LiquidGlassFeature.FLUID_CLOUD -> R.string.fluid_cloud_liquid_glass_title
         LiquidGlassFeature.CONTROL_CENTER -> R.string.control_center_liquid_glass_title
+        LiquidGlassFeature.LOCKSCREEN -> R.string.lockscreen_liquid_glass_title
+        LiquidGlassFeature.LAUNCHER -> R.string.launcher_liquid_glass_title
     }
     val title = stringResource(titleRes)
     val backLabel = stringResource(R.string.cd_back)
@@ -168,7 +174,30 @@ private fun LiquidGlassFeaturePage(feature: LiquidGlassFeature, dark: Boolean, o
                             .padding(top = topInset + 64.dp, bottom = 32.dp),
                     ) {
                         Spacer(Modifier.height(10.dp))
+                        val openFeatureGlass: () -> Unit = {
+                            context.startActivity(
+                                LiquidGlassActivity.createIntent(
+                                    context,
+                                    LiquidGlassConfigTarget.fromFeature(feature),
+                                ),
+                            )
+                        }
                         when (feature) {
+                            LiquidGlassFeature.VOLUME_PANEL -> {
+                                Ios27ListSection {
+                                    SettingSwitchRow(
+                                        title = stringResource(R.string.volume_panel_title),
+                                        checked = settings.liquidGlassMaterial,
+                                    ) { saveSettings(settings.copy(liquidGlassMaterial = it)) }
+                                }
+                                Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
+                                    Ios27ListRow(
+                                        title = stringResource(R.string.liquid_glass_page_title),
+                                        detail = featureLiquidGlassDetail(settings, feature),
+                                        onClick = openFeatureGlass,
+                                    )
+                                }
+                            }
                             LiquidGlassFeature.NOTIFICATION -> {
                                 Ios27ListSection {
                                     SettingSwitchRow(
@@ -176,9 +205,16 @@ private fun LiquidGlassFeaturePage(feature: LiquidGlassFeature, dark: Boolean, o
                                         checked = settings.notificationLiquidGlass,
                                     ) { saveSettings(settings.copy(notificationLiquidGlass = it)) }
                                 }
+                                Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
+                                    Ios27ListRow(
+                                        title = stringResource(R.string.liquid_glass_page_title),
+                                        detail = featureLiquidGlassDetail(settings, feature),
+                                        onClick = openFeatureGlass,
+                                    )
+                                }
                                 ShadeBackdropControlsSection(
                                     settings = settings,
-                                    title = stringResource(R.string.section_liquid_glass_params),
+                                    title = stringResource(R.string.shade_backdrop_page_title),
                                     onChange = ::saveSettings,
                                 )
                             }
@@ -189,9 +225,16 @@ private fun LiquidGlassFeaturePage(feature: LiquidGlassFeature, dark: Boolean, o
                                         checked = settings.controlCenterLiquidGlass,
                                     ) { saveSettings(settings.copy(controlCenterLiquidGlass = it)) }
                                 }
+                                Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
+                                    Ios27ListRow(
+                                        title = stringResource(R.string.liquid_glass_page_title),
+                                        detail = featureLiquidGlassDetail(settings, feature),
+                                        onClick = openFeatureGlass,
+                                    )
+                                }
                                 ShadeBackdropControlsSection(
                                     settings = settings,
-                                    title = stringResource(R.string.section_liquid_glass_params),
+                                    title = stringResource(R.string.shade_backdrop_page_title),
                                     onChange = ::saveSettings,
                                 )
                             }
@@ -203,6 +246,11 @@ private fun LiquidGlassFeaturePage(feature: LiquidGlassFeature, dark: Boolean, o
                                     ) { saveSettings(settings.copy(headsUpLiquidGlass = it)) }
                                 }
                                 Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
+                                    Ios27ListRow(
+                                        title = stringResource(R.string.liquid_glass_page_title),
+                                        detail = featureLiquidGlassDetail(settings, feature),
+                                        onClick = openFeatureGlass,
+                                    )
                                     Ios27ListRow(
                                         title = stringResource(R.string.test_heads_up_action),
                                         onClick = triggerTestHeadsUp,
@@ -217,10 +265,45 @@ private fun LiquidGlassFeaturePage(feature: LiquidGlassFeature, dark: Boolean, o
                                     ) { saveSettings(settings.copy(fluidCloudLiquidGlass = it)) }
                                 }
                                 Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
+                                    Ios27ListRow(
+                                        title = stringResource(R.string.liquid_glass_page_title),
+                                        detail = featureLiquidGlassDetail(settings, feature),
+                                        onClick = openFeatureGlass,
+                                    )
                                     SettingSwitchRow(
                                         title = stringResource(R.string.fluid_cloud_top_gradient_title),
                                         checked = settings.fluidCloudTopGradient,
                                     ) { saveSettings(settings.copy(fluidCloudTopGradient = it)) }
+                                }
+                            }
+                            LiquidGlassFeature.LOCKSCREEN -> {
+                                Ios27ListSection {
+                                    SettingSwitchRow(
+                                        title = stringResource(R.string.lockscreen_liquid_glass_title),
+                                        checked = settings.lockscreenLiquidGlass,
+                                    ) { saveSettings(settings.copy(lockscreenLiquidGlass = it)) }
+                                }
+                                Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
+                                    Ios27ListRow(
+                                        title = stringResource(R.string.liquid_glass_page_title),
+                                        detail = featureLiquidGlassDetail(settings, feature),
+                                        onClick = openFeatureGlass,
+                                    )
+                                }
+                            }
+                            LiquidGlassFeature.LAUNCHER -> {
+                                Ios27ListSection {
+                                    SettingSwitchRow(
+                                        title = stringResource(R.string.launcher_liquid_glass_title),
+                                        checked = settings.launcherLiquidGlass,
+                                    ) { saveSettings(settings.copy(launcherLiquidGlass = it)) }
+                                }
+                                Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
+                                    Ios27ListRow(
+                                        title = stringResource(R.string.liquid_glass_page_title),
+                                        detail = featureLiquidGlassDetail(settings, feature),
+                                        onClick = openFeatureGlass,
+                                    )
                                 }
                             }
                         }

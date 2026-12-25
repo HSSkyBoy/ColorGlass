@@ -69,16 +69,31 @@ internal fun PanelTabContent(
 }
 
 @Composable
+internal fun featureLiquidGlassDetail(settings: PanelSettings, feature: LiquidGlassFeature): String {
+    if (!settings.hasFeatureOverride(feature)) {
+        return stringResource(R.string.liquid_glass_follow_global)
+    }
+    val opacity = settings.forFeature(feature).shadeOverlayOpacity
+    return when {
+        opacity < 0.48f -> stringResource(R.string.liquid_glass_mode_clear)
+        opacity > 0.52f -> stringResource(R.string.liquid_glass_mode_tinted)
+        else -> stringResource(R.string.liquid_glass_mode_balanced)
+    }
+}
+
+@Composable
 internal fun VolumePanelDetailContent(
     settings: PanelSettings,
     lifecycle: Lifecycle,
     onChange: (PanelSettings) -> Unit,
+    onOpenLiquidGlass: () -> Unit,
     onOpenAdjustment: (PanelAdjustment) -> Unit,
     onOpenIconColor: (VolumeIconStream) -> Unit,
 ) {
     MaterialSection(
         settings = settings,
         onChange = onChange,
+        onOpenLiquidGlass = onOpenLiquidGlass,
         onOpenTone = { onOpenAdjustment(PanelAdjustment.TONE) },
     )
     Ios27ListSection(title = stringResource(R.string.section_adjustments)) {
@@ -331,6 +346,7 @@ internal fun SettingsTabContent(
 private fun MaterialSection(
     settings: PanelSettings,
     onChange: (PanelSettings) -> Unit,
+    onOpenLiquidGlass: () -> Unit,
     onOpenTone: () -> Unit,
 ) {
     val toneDetail = when {
@@ -340,12 +356,18 @@ private fun MaterialSection(
         else -> null
     }
     val rows = buildList {
+        add(MaterialSectionRow.LIQUID_GLASS)
         add(MaterialSectionRow.TONE)
         if (settings.materialStyle() == MaterialStyle.COLOR_OS_17) add(MaterialSectionRow.HIGHLIGHT)
     }
     Ios27ListSection(title = stringResource(R.string.section_material)) {
         SettingsListRows(rows) { row ->
             when (row) {
+                MaterialSectionRow.LIQUID_GLASS -> Ios27ListRow(
+                    title = stringResource(R.string.liquid_glass_page_title),
+                    detail = featureLiquidGlassDetail(settings, LiquidGlassFeature.VOLUME_PANEL),
+                    onClick = onOpenLiquidGlass,
+                )
                 MaterialSectionRow.TONE -> Ios27ListRow(
                     title = stringResource(R.string.row_tone),
                     detail = toneDetail,
@@ -427,14 +449,18 @@ internal fun SystemUiLiquidGlassSection(
                     onCheckedChange = { onChange(settings.copy(controlCenterLiquidGlass = it)) },
                     onClick = { onOpenFeature(LiquidGlassFeature.CONTROL_CENTER) },
                 )
-                SystemUiGlassSwitchRow.LOCKSCREEN -> SettingSwitchRow(
+                SystemUiGlassSwitchRow.LOCKSCREEN -> SettingSwitchDetailRow(
                     title = stringResource(R.string.lockscreen_liquid_glass_title),
                     checked = settings.lockscreenLiquidGlass,
-                ) { onChange(settings.copy(lockscreenLiquidGlass = it)) }
-                SystemUiGlassSwitchRow.LAUNCHER -> SettingSwitchRow(
+                    onCheckedChange = { onChange(settings.copy(lockscreenLiquidGlass = it)) },
+                    onClick = { onOpenFeature(LiquidGlassFeature.LOCKSCREEN) },
+                )
+                SystemUiGlassSwitchRow.LAUNCHER -> SettingSwitchDetailRow(
                     title = stringResource(R.string.launcher_liquid_glass_title),
                     checked = settings.launcherLiquidGlass,
-                ) { onChange(settings.copy(launcherLiquidGlass = it)) }
+                    onCheckedChange = { onChange(settings.copy(launcherLiquidGlass = it)) },
+                    onClick = { onOpenFeature(LiquidGlassFeature.LAUNCHER) },
+                )
             }
         }
     }

@@ -463,11 +463,10 @@ internal data class InAppGlassOpticalState(
 
     fun tabBarSurfaceColor(dark: Boolean): Color {
         val surface = surfaceColor(dark)
-        if (style != LiquidGlassStyle.IOS27 || !whiteVeil) return surface
-        // The preview's gray veil is calibrated for a beige card. Keep the bar
-        // neutral on the grouped page, including its separate restart button.
-        val tint = if (dark) Color(0xFF121212) else Color.White
-        return tint.copy(alpha = surface.alpha)
+        if (style != LiquidGlassStyle.IOS27 || !whiteVeil || dark) return surface
+        // The preview's gray veil is calibrated for a beige card. Keep the light bar
+        // neutral on the grouped page, while dark mode preserves the calibrated gray veil.
+        return Color.White.copy(alpha = surface.alpha)
     }
 
     fun surfaceColor(dark: Boolean, backdropLuma: Float = 1f): Color {

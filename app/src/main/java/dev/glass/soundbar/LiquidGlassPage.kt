@@ -105,6 +105,9 @@ internal fun LiquidGlassPage(
     var tintLevel by remember(target) {
         mutableFloatStateOf(settings.shadeOverlayOpacity.coerceIn(0f, 1f))
     }
+    var hasOverride by remember(target) {
+        mutableStateOf(AppAppearance.hasFeatureOverride(context, target))
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, target) {
         val observer = LifecycleEventObserver { _, event ->
@@ -112,6 +115,7 @@ internal fun LiquidGlassPage(
                 val refreshed = AppAppearance.readLiquidGlassTarget(context, target)
                 settings = refreshed
                 tintLevel = refreshed.shadeOverlayOpacity.coerceIn(0f, 1f)
+                hasOverride = AppAppearance.hasFeatureOverride(context, target)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -145,6 +149,9 @@ internal fun LiquidGlassPage(
         val updated = settings.withOuterTintLevel(snapped)
         settings = updated
         AppAppearance.saveLiquidGlassTarget(context, target, updated)
+        if (target.feature != null) {
+            hasOverride = true
+        }
     }
 
     val title = stringResource(R.string.liquid_glass_page_title)
@@ -221,6 +228,18 @@ internal fun LiquidGlassPage(
                                     context.startActivity(LiquidGlassCustomActivity.createIntent(context, target))
                                 },
                             )
+                            if (target.feature != null && hasOverride) {
+                                Ios27ListRow(
+                                    title = stringResource(R.string.liquid_glass_reset_to_global),
+                                    onClick = {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        val refreshed = AppAppearance.resetFeatureOverride(context, target)
+                                        settings = refreshed
+                                        tintLevel = refreshed.shadeOverlayOpacity.coerceIn(0f, 1f)
+                                        hasOverride = false
+                                    },
+                                )
+                            }
                         }
                     }
                 }

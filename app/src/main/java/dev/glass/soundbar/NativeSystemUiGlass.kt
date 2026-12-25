@@ -772,7 +772,8 @@ internal object NativeSystemUiGlass {
             if (systemUiApp.applicationContext == null) return@runCatching false
 
             val density = cardBgView.resources.displayMetrics.density.coerceAtLeast(1f)
-            val opticalParams = settings.effectiveOpticalParams(settings.glassStyle)
+            val eff = settings.forFeature(LiquidGlassFeature.FLUID_CLOUD)
+            val opticalParams = eff.effectiveOpticalParams(settings.glassStyle)
             // ContinuousBlurDrawable removes itself if blurRadius <= 0; clamp to [1, 80].
             val targetRadius = (20f * opticalParams.blurMultiplier * density).roundToInt().coerceIn(1, 80)
 
@@ -849,7 +850,7 @@ internal object NativeSystemUiGlass {
                 highlightEnabled = true,
                 tintEnabled = settings.shadeGlassWhiteVeil,
                 dispersion = settings.dispersion,
-                opacityScale = settings.glassOpacityScale(),
+                opacityScale = eff.glassOpacityScale(),
                 opticalParams = opticalParams,
                 scope = LiquidGlassScope.NOTIFICATION,
                 radiusDp = settings.glassCornerRadiusDp,
@@ -1262,6 +1263,7 @@ internal object NativeSystemUiGlass {
                     } else {
                         if (night) settings.liquidPanelDarkTone else settings.liquidPanelTone
                     }
+                    val eff = settings.forFeature(LiquidGlassFeature.CONTROL_CENTER)
                     if (NativeLiquidGlass.attachWithProxy(
                             host = host,
                             drawable = drawable,
@@ -1273,8 +1275,8 @@ internal object NativeSystemUiGlass {
                             tintEnabled = settings.shadeGlassWhiteVeil,
                             manageConfig = true,
                             dispersion = settings.dispersion,
-                            opacityScale = settings.glassOpacityScale(),
-                            opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
+                            opacityScale = eff.glassOpacityScale(),
+                            opticalParams = eff.effectiveOpticalParams(settings.glassStyle),
                             scope = LiquidGlassScope.CONTROL_CENTER,
                             radiusDp = settings.glassCornerRadiusDp,
                         )) {
@@ -1323,6 +1325,13 @@ internal object NativeSystemUiGlass {
                 NativeLiquidGlass.isAttached(drawable)) return
             val night = settings.isNight(host.context)
             val tone = if (night) settings.liquidPanelDarkTone else settings.liquidPanelTone
+            val feature = when {
+                isFullScreenBannerHost(host) -> LiquidGlassFeature.HEADS_UP
+                isFluidCloudCardHost(host) -> LiquidGlassFeature.FLUID_CLOUD
+                isCompactMediaHost(host) && isControlCenterHost(host) -> LiquidGlassFeature.CONTROL_CENTER
+                else -> LiquidGlassFeature.NOTIFICATION
+            }
+            val eff = settings.forFeature(feature)
             if (NativeLiquidGlass.attachWithProxy(
                     host = host,
                     drawable = drawable,
@@ -1334,8 +1343,8 @@ internal object NativeSystemUiGlass {
                     tintEnabled = settings.shadeGlassWhiteVeil,
                     manageConfig = true,
                     dispersion = settings.dispersion,
-                    opacityScale = settings.glassOpacityScale(),
-                    opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
+                    opacityScale = eff.glassOpacityScale(),
+                    opticalParams = eff.effectiveOpticalParams(settings.glassStyle),
                     scope = LiquidGlassScope.NOTIFICATION,
                     radiusDp = settings.glassCornerRadiusDp,
                 )) {
@@ -1577,6 +1586,7 @@ internal object NativeSystemUiGlass {
                 NativeLiquidGlass.isAttached(actual)) return
             val night = settings.isNight(bgView.context)
             val tone = if (night) settings.liquidPanelDarkTone else settings.liquidPanelTone
+            val eff = settings.forFeature(if (isHeadsUp) LiquidGlassFeature.HEADS_UP else LiquidGlassFeature.NOTIFICATION)
             if (NativeLiquidGlass.attachWithProxy(
                     host = bgView,
                     drawable = actual,
@@ -1588,8 +1598,8 @@ internal object NativeSystemUiGlass {
                     tintEnabled = settings.shadeGlassWhiteVeil,
                     manageConfig = true,
                     dispersion = settings.dispersion,
-                    opacityScale = settings.glassOpacityScale(),
-                    opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
+                    opacityScale = eff.glassOpacityScale(),
+                    opticalParams = eff.effectiveOpticalParams(settings.glassStyle),
                     scope = LiquidGlassScope.NOTIFICATION,
                     radiusDp = settings.glassCornerRadiusDp,
                 )) {
@@ -1699,6 +1709,7 @@ internal object NativeSystemUiGlass {
             attachLockscreenCapsule(host, drawable, proxy, entry)
         } else {
             val settings = PanelSettings.read(host.context)
+            val eff = settings.forFeature(LiquidGlassFeature.LOCKSCREEN)
             if (settings.enabled && settings.lockscreenLiquidGlass) {
                 stripDirectBlurNativeEffects(drawable, host, overrideBlurRadius = false)
                 val night = settings.isNight(host.context)
@@ -1712,8 +1723,8 @@ internal object NativeSystemUiGlass {
                     highlightEnabled = true,
                     tintEnabled = settings.shadeGlassWhiteVeil,
                     dispersion = settings.dispersion,
-                    opacityScale = settings.glassOpacityScale(),
-                    opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
+                    opacityScale = eff.glassOpacityScale(),
+                    opticalParams = eff.effectiveOpticalParams(settings.glassStyle),
                     scope = LiquidGlassScope.LOCKSCREEN,
                 )
             } else if (NativeLiquidGlass.isDirectBlurTarget(drawable)) {
@@ -1728,6 +1739,7 @@ internal object NativeSystemUiGlass {
             if (entry.lastSettings == settings && NativeLiquidGlass.isAttached(drawable)) return
             val night = settings.isNight(host.context)
             val tone = if (night) settings.liquidPanelDarkTone else settings.liquidPanelTone
+            val eff = settings.forFeature(LiquidGlassFeature.LOCKSCREEN)
             if (NativeLiquidGlass.attachWithProxy(
                     host = host,
                     drawable = drawable,
@@ -1739,8 +1751,8 @@ internal object NativeSystemUiGlass {
                     tintEnabled = settings.shadeGlassWhiteVeil,
                     manageConfig = true,
                     dispersion = settings.dispersion,
-                    opacityScale = settings.glassOpacityScale(),
-                    opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
+                    opacityScale = eff.glassOpacityScale(),
+                    opticalParams = eff.effectiveOpticalParams(settings.glassStyle),
                     scope = LiquidGlassScope.LOCKSCREEN,
                 )) {
                 entry.lastSettings = settings
@@ -1761,6 +1773,7 @@ internal object NativeSystemUiGlass {
             stripDirectBlurNativeEffects(blurDrawable, host, overrideBlurRadius = false)
             val night = settings.isNight(host.context)
             val tone = if (night) settings.liquidSliderDarkTone else settings.liquidSliderTone
+            val eff = settings.forFeature(LiquidGlassFeature.LOCKSCREEN)
             if (NativeLiquidGlass.attachDirectBlur(
                     host = host,
                     drawable = blurDrawable,
@@ -1770,8 +1783,8 @@ internal object NativeSystemUiGlass {
                     highlightEnabled = true,
                     tintEnabled = settings.shadeGlassWhiteVeil,
                     dispersion = settings.dispersion,
-                    opacityScale = settings.glassOpacityScale(),
-                    opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
+                    opacityScale = eff.glassOpacityScale(),
+                    opticalParams = eff.effectiveOpticalParams(settings.glassStyle),
                     scope = LiquidGlassScope.LOCKSCREEN,
                 )) {
                 ensureMotionTracker(host, blurDrawable)
@@ -1780,6 +1793,13 @@ internal object NativeSystemUiGlass {
             removeMotionTracker(blurDrawable)
             NativeLiquidGlass.detachDrawable(blurDrawable)
         }
+    }
+
+    private fun directBlurFeature(host: View, entry: AffordanceBlurEntry): LiquidGlassFeature = when {
+        isFluidCloudCardHost(host) -> LiquidGlassFeature.FLUID_CLOUD
+        isFullScreenBannerHost(host) -> LiquidGlassFeature.HEADS_UP
+        entry.scope == LiquidGlassScope.NOTIFICATION -> LiquidGlassFeature.NOTIFICATION
+        else -> LiquidGlassFeature.LOCKSCREEN
     }
 
     private fun isDirectBlurEnabled(
@@ -1810,7 +1830,8 @@ internal object NativeSystemUiGlass {
                     return false
                 }
                 if (entry.lastSettings != settings || !NativeLiquidGlass.isDirectBlurTarget(drawable)) {
-                    val opticalParams = settings.effectiveOpticalParams(settings.glassStyle)
+                    val eff = settings.forFeature(directBlurFeature(host, entry))
+                    val opticalParams = eff.effectiveOpticalParams(settings.glassStyle)
                     val targetBlurDp = if (entry.role == LiquidGlassSurfaceRole.PANEL) {
                         (20f * opticalParams.blurMultiplier).coerceIn(0f, 36f)
                     } else {
@@ -1832,7 +1853,7 @@ internal object NativeSystemUiGlass {
                             highlightEnabled = true,
                             tintEnabled = settings.shadeGlassWhiteVeil,
                             dispersion = settings.dispersion,
-                            opacityScale = settings.glassOpacityScale(),
+                            opacityScale = eff.glassOpacityScale(),
                             opticalParams = opticalParams,
                             scope = entry.scope,
                             radiusDp = settings.glassCornerRadiusDp,
@@ -1864,7 +1885,8 @@ internal object NativeSystemUiGlass {
                         }
                         return false
                     } else if (entry.lastSettings != settings) {
-                        val opticalParams = settings.effectiveOpticalParams(settings.glassStyle)
+                        val eff = settings.forFeature(directBlurFeature(host, entry))
+                        val opticalParams = eff.effectiveOpticalParams(settings.glassStyle)
                         val targetBlurDp = if (entry.role == LiquidGlassSurfaceRole.PANEL) {
                             (20f * opticalParams.blurMultiplier).coerceIn(0f, 36f)
                         } else {
@@ -1886,7 +1908,7 @@ internal object NativeSystemUiGlass {
                             highlightEnabled = true,
                             tintEnabled = settings.shadeGlassWhiteVeil,
                             dispersion = settings.dispersion,
-                            opacityScale = settings.glassOpacityScale(),
+                            opacityScale = eff.glassOpacityScale(),
                             opticalParams = opticalParams,
                             scope = entry.scope,
                             radiusDp = settings.glassCornerRadiusDp,

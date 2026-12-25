@@ -202,7 +202,7 @@ class NativeLiquidGlassTest {
             assertEquals(1f, light.green, 0f)
             assertEquals(1f, light.blue, 0f)
             val dark = state.tabBarSurfaceColor(true)
-            assertTrue(dark.red < 0.1f && dark.red == dark.green && dark.green == dark.blue)
+            assertEquals(state.surfaceColor(true), dark)
             for (night in listOf(false, true)) {
                 assertEquals(0f, state.copy(whiteVeil = false).tabBarSurfaceColor(night).alpha, 0f)
                 val manual = state.copy(params = GlassOpticalParams(customTint = true, tintAlphaScale = 0.62f))
@@ -630,5 +630,53 @@ class NativeLiquidGlassTest {
         )
         assertTrue("Idle lockscreen key should stay translucent (was ${lockIdle[3]})", lockIdle[3] <= 0.12f)
         assertTrue("Pressed lockscreen key should brighten cleanly (was rgb=${lockPressed[0]}, a=${lockPressed[3]})", lockPressed[0] >= 0.96f && lockPressed[3] >= 0.72f)
+    }
+
+    @Test fun scopedGlassConfigOverridesPerFeatureAndRoundTripsJson() {
+        val base = PanelSettings(
+            shadeOverlayOpacity = 0.5f,
+            ios26Preset = GlassOpticalPreset.DEFAULT.key,
+            ios27Preset = GlassOpticalPreset.DEFAULT.key,
+        )
+        assertEquals(false, base.hasFeatureOverride(LiquidGlassFeature.NOTIFICATION))
+        assertEquals(base, base.forFeature(LiquidGlassFeature.NOTIFICATION))
+
+        val customParams = GlassOpticalParams(blurScale = 0.4f, customBlur = true, tintAlphaScale = 0.75f, customTint = true).encode()
+        val notifEdit = base.forFeature(LiquidGlassFeature.NOTIFICATION).copy(
+            shadeOverlayOpacity = 0.8f,
+            ios27Preset = GlassOpticalPreset.CUSTOM.key,
+            ios27CustomParams = customParams,
+        )
+        val launcherEdit = base.forFeature(LiquidGlassFeature.LAUNCHER).copy(
+            shadeOverlayOpacity = 0.2f,
+            ios26Preset = GlassOpticalPreset.CUSTOM.key,
+            ios26CustomParams = customParams,
+            ios27SavedPresets = SavedGlassPreset.encodeList(listOf(SavedGlassPreset("id1", "PresetA", GlassOpticalParams.DEFAULT))),
+        )
+        val combined = base
+            .withFeatureConfig(LiquidGlassFeature.NOTIFICATION, notifEdit)
+            .withFeatureConfig(LiquidGlassFeature.LAUNCHER, launcherEdit)
+
+        assertTrue(combined.hasFeatureOverride(LiquidGlassFeature.NOTIFICATION))
+        assertTrue(combined.hasFeatureOverride(LiquidGlassFeature.LAUNCHER))
+        assertEquals(false, combined.hasFeatureOverride(LiquidGlassFeature.CONTROL_CENTER))
+        assertEquals(0.5f, combined.shadeOverlayOpacity, 0.001f)
+        assertEquals(0.8f, combined.forFeature(LiquidGlassFeature.NOTIFICATION).shadeOverlayOpacity, 0.001f)
+        assertEquals(customParams, combined.forFeature(LiquidGlassFeature.NOTIFICATION).ios27CustomParams)
+        assertEquals(0.2f, combined.forFeature(LiquidGlassFeature.LAUNCHER).shadeOverlayOpacity, 0.001f)
+        assertEquals(customParams, combined.forFeature(LiquidGlassFeature.LAUNCHER).ios26CustomParams)
+        assertEquals(0.5f, combined.forFeature(LiquidGlassFeature.CONTROL_CENTER).shadeOverlayOpacity, 0.001f)
+        assertTrue(combined.ios27SavedPresets.contains("PresetA"))
+
+        val json = PanelSettingsJson.encode(combined)
+        val decoded = PanelSettingsJson.decode(json).getOrThrow()
+        assertEquals(combined.scopedGlassConfigs, decoded.scopedGlassConfigs)
+        assertEquals(0.8f, decoded.forFeature(LiquidGlassFeature.NOTIFICATION).shadeOverlayOpacity, 0.001f)
+        assertEquals(0.2f, decoded.forFeature(LiquidGlassFeature.LAUNCHER).shadeOverlayOpacity, 0.001f)
+
+        val reset = decoded.withoutFeatureConfig(LiquidGlassFeature.NOTIFICATION)
+        assertEquals(false, reset.hasFeatureOverride(LiquidGlassFeature.NOTIFICATION))
+        assertEquals(0.5f, reset.forFeature(LiquidGlassFeature.NOTIFICATION).shadeOverlayOpacity, 0.001f)
+        assertTrue(reset.hasFeatureOverride(LiquidGlassFeature.LAUNCHER))
     }
 }

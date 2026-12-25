@@ -470,14 +470,15 @@ internal object NativeLiquidGlass {
     }
 
     fun attachSlider(slider: View, settings: PanelSettings) {
-        val tintEnabled = settings.sliderTintEnabled()
-        val tone = if (tintEnabled) settings.sliderToneFor(slider.context) else 0f
+        val eff = settings.forFeature(LiquidGlassFeature.VOLUME_PANEL)
+        val tintEnabled = eff.sliderTintEnabled()
+        val tone = if (tintEnabled) eff.sliderToneFor(slider.context) else 0f
         val opacityScale = if (tintEnabled) {
-            settings.sliderTintAlphaScale()
+            eff.sliderTintAlphaScale()
         } else {
-            settings.glassOpacityScale()
+            eff.glassOpacityScale()
         }
-        val opticalParams = settings.effectiveOpticalParams(settings.glassStyle)
+        val opticalParams = eff.effectiveOpticalParams(eff.glassStyle)
         findAutoBlurDrawable(slider)?.let { track ->
             attach(
                 host = slider,
@@ -512,24 +513,25 @@ internal object NativeLiquidGlass {
 
     fun attachButton(button: View, settings: PanelSettings) {
         val drawable = findAutoBlurDrawable(button) ?: return
-        val tintEnabled = settings.sliderTintEnabled()
-        val tone = if (tintEnabled) settings.sliderToneFor(button.context) else 0f
+        val eff = settings.forFeature(LiquidGlassFeature.VOLUME_PANEL)
+        val tintEnabled = eff.sliderTintEnabled()
+        val tone = if (tintEnabled) eff.sliderToneFor(button.context) else 0f
         val opacityScale = if (tintEnabled) {
-            settings.sliderTintAlphaScale()
+            eff.sliderTintAlphaScale()
         } else {
-            settings.glassOpacityScale()
+            eff.glassOpacityScale()
         }
         attach(
             host = button,
             drawable = drawable,
             role = LiquidGlassSurfaceRole.BUTTON,
-            style = settings.glassStyle,
+            style = eff.glassStyle,
             tone = tone,
             highlightEnabled = true,
             tintEnabled = tintEnabled,
-            dispersion = settings.dispersion,
+            dispersion = eff.dispersion,
             opacityScale = opacityScale,
-            opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
+            opticalParams = eff.effectiveOpticalParams(eff.glassStyle),
         )
     }
 

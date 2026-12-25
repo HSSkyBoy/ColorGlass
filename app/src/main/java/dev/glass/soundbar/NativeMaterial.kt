@@ -148,7 +148,7 @@ internal object NativeMaterial {
         if (!liquidGlass && (!tintEnabled || opacityScale <= 0.001f)) NativeLiquidGlass.clearProxyBlendParamsOnly(proxy)
         val panelDrawable = foregrounds[root]?.originalBackground ?: root.background
         if (liquidGlass && panelDrawable != null) {
-            val panelSettings = PanelSettings.read(root.context)
+            val panelSettings = PanelSettings.read(root.context).forFeature(LiquidGlassFeature.VOLUME_PANEL)
             val effectiveOpacityScale = if (tintEnabled) opacityScale else panelSettings.glassOpacityScale()
             NativeLiquidGlass.attach(
                 host = root,

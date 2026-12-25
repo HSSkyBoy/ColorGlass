@@ -20,13 +20,26 @@ internal object LauncherIcon {
     }
 }
 
-enum class LiquidGlassConfigTarget(val key: String) {
-    HOOK("hook"),
-    APP("app");
+enum class LiquidGlassConfigTarget(
+    val key: String,
+    val feature: LiquidGlassFeature? = null,
+) {
+    HOOK("hook", null),
+    APP("app", null),
+    VOLUME_PANEL("volume", LiquidGlassFeature.VOLUME_PANEL),
+    NOTIFICATION("notification", LiquidGlassFeature.NOTIFICATION),
+    HEADS_UP("heads_up", LiquidGlassFeature.HEADS_UP),
+    FLUID_CLOUD("fluid_cloud", LiquidGlassFeature.FLUID_CLOUD),
+    CONTROL_CENTER("control_center", LiquidGlassFeature.CONTROL_CENTER),
+    LOCKSCREEN("lockscreen", LiquidGlassFeature.LOCKSCREEN),
+    LAUNCHER("launcher", LiquidGlassFeature.LAUNCHER);
 
     companion object {
         fun fromKey(key: String?): LiquidGlassConfigTarget =
             entries.firstOrNull { it.key == key } ?: HOOK
+
+        fun fromFeature(feature: LiquidGlassFeature): LiquidGlassConfigTarget =
+            entries.firstOrNull { it.feature == feature } ?: HOOK
     }
 }
 
@@ -91,16 +104,33 @@ internal object AppAppearance {
     }
 
     fun readLiquidGlassTarget(context: Context, target: LiquidGlassConfigTarget): PanelSettings =
-        when (target) {
-            LiquidGlassConfigTarget.HOOK -> PanelSettings.local(context)
-            LiquidGlassConfigTarget.APP -> glassSettings(context)
+        when {
+            target == LiquidGlassConfigTarget.APP -> glassSettings(context)
+            target.feature != null -> PanelSettings.local(context).forFeature(target.feature)
+            else -> PanelSettings.local(context)
         }
 
     fun saveLiquidGlassTarget(context: Context, target: LiquidGlassConfigTarget, settings: PanelSettings) {
-        when (target) {
-            LiquidGlassConfigTarget.HOOK -> PanelSettings.save(context, settings)
-            LiquidGlassConfigTarget.APP -> saveGlassSettings(context, settings)
+        when {
+            target == LiquidGlassConfigTarget.APP -> saveGlassSettings(context, settings)
+            target.feature != null -> {
+                val updated = PanelSettings.local(context).withFeatureConfig(target.feature, settings)
+                PanelSettings.save(context, updated)
+            }
+            else -> PanelSettings.save(context, settings)
         }
+    }
+
+    fun hasFeatureOverride(context: Context, target: LiquidGlassConfigTarget): Boolean {
+        val feature = target.feature ?: return false
+        return PanelSettings.local(context).hasFeatureOverride(feature)
+    }
+
+    fun resetFeatureOverride(context: Context, target: LiquidGlassConfigTarget): PanelSettings {
+        val feature = target.feature ?: return PanelSettings.local(context)
+        val updated = PanelSettings.local(context).withoutFeatureConfig(feature)
+        PanelSettings.save(context, updated)
+        return updated
     }
 }
 

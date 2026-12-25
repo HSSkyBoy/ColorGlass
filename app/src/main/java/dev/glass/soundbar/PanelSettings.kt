@@ -55,6 +55,51 @@ internal enum class GlassBlurFps(val fps: Int, val postEffectFrequency: Int) {
     }
 }
 
+internal data class ScopedGlassConfig(
+    val tintLevel: Float,
+    val ios26Preset: String,
+    val ios26CustomParams: String,
+    val ios27Preset: String,
+    val ios27CustomParams: String,
+) {
+    companion object {
+        fun encodeMap(map: Map<String, ScopedGlassConfig>): String {
+            if (map.isEmpty()) return ""
+            return map.entries.joinToString("\n") { (key, cfg) ->
+                listOf(
+                    key,
+                    cfg.tintLevel.coerceIn(0f, 1f).toString(),
+                    cfg.ios26Preset,
+                    cfg.ios26CustomParams,
+                    cfg.ios27Preset,
+                    cfg.ios27CustomParams,
+                ).joinToString("\t")
+            }
+        }
+
+        fun decodeMap(raw: String?): Map<String, ScopedGlassConfig> {
+            if (raw.isNullOrBlank()) return emptyMap()
+            val out = LinkedHashMap<String, ScopedGlassConfig>()
+            for (line in raw.split('\n')) {
+                if (line.isBlank()) continue
+                val parts = line.split('\t')
+                if (parts.size < 6) continue
+                val key = parts[0].trim()
+                if (key.isEmpty()) continue
+                val tint = parts[1].toFloatOrNull()?.coerceIn(0f, 1f) ?: PanelSettings.DEFAULT_TINT_OPACITY
+                out[key] = ScopedGlassConfig(
+                    tintLevel = tint,
+                    ios26Preset = GlassOpticalPreset.normalizeKey(parts[2]),
+                    ios26CustomParams = parts[3],
+                    ios27Preset = GlassOpticalPreset.normalizeKey(parts[4]),
+                    ios27CustomParams = parts[5],
+                )
+            }
+            return out
+        }
+    }
+}
+
 internal data class PanelSettings(
     val enabled: Boolean = true,
     val size: Float = 1f,
@@ -119,7 +164,43 @@ internal data class PanelSettings(
     val ios27CustomParams: String = "",
     val ios26SavedPresets: String = "",
     val ios27SavedPresets: String = "",
+    val scopedGlassConfigs: String = "",
 ) {
+    fun hasFeatureOverride(feature: LiquidGlassFeature): Boolean =
+        ScopedGlassConfig.decodeMap(scopedGlassConfigs).containsKey(feature.key)
+
+    fun forFeature(feature: LiquidGlassFeature): PanelSettings {
+        val cfg = ScopedGlassConfig.decodeMap(scopedGlassConfigs)[feature.key] ?: return this
+        return copy(
+            shadeOverlayOpacity = cfg.tintLevel.coerceIn(0f, 1f),
+            ios26Preset = cfg.ios26Preset,
+            ios26CustomParams = cfg.ios26CustomParams,
+            ios27Preset = cfg.ios27Preset,
+            ios27CustomParams = cfg.ios27CustomParams,
+        )
+    }
+
+    fun withFeatureConfig(feature: LiquidGlassFeature, updated: PanelSettings): PanelSettings {
+        val map = ScopedGlassConfig.decodeMap(scopedGlassConfigs).toMutableMap()
+        map[feature.key] = ScopedGlassConfig(
+            tintLevel = updated.shadeOverlayOpacity.coerceIn(0f, 1f),
+            ios26Preset = GlassOpticalPreset.normalizeKey(updated.ios26Preset),
+            ios26CustomParams = updated.ios26CustomParams,
+            ios27Preset = GlassOpticalPreset.normalizeKey(updated.ios27Preset),
+            ios27CustomParams = updated.ios27CustomParams,
+        )
+        return copy(
+            ios26SavedPresets = updated.ios26SavedPresets,
+            ios27SavedPresets = updated.ios27SavedPresets,
+            scopedGlassConfigs = ScopedGlassConfig.encodeMap(map),
+        )
+    }
+
+    fun withoutFeatureConfig(feature: LiquidGlassFeature): PanelSettings {
+        val map = ScopedGlassConfig.decodeMap(scopedGlassConfigs).toMutableMap()
+        if (map.remove(feature.key) == null) return this
+        return copy(scopedGlassConfigs = ScopedGlassConfig.encodeMap(map))
+    }
     fun activeOpticalPresetKey(style: LiquidGlassStyle): String = GlassOpticalPreset.normalizeKey(
         when (style) {
             LiquidGlassStyle.IOS26 -> ios26Preset
@@ -387,6 +468,7 @@ internal data class PanelSettings(
                         c.getColumnIndex("ios27_custom_params").let { if (it >= 0) c.getString(it) ?: "" else "" },
                         c.getColumnIndex("ios26_saved_presets").let { if (it >= 0) c.getString(it) ?: "" else "" },
                         c.getColumnIndex("ios27_saved_presets").let { if (it >= 0) c.getString(it) ?: "" else "" },
+                        c.getColumnIndex("scoped_glass_configs").let { if (it >= 0) c.getString(it) ?: "" else "" },
                     ) else null
                 }
             }.onFailure { ModuleDebugLog.e("GlassSoundbar", "Panel settings provider unavailable; retaining saved settings", it) }.getOrNull()
@@ -463,6 +545,7 @@ internal data class PanelSettings(
             p["ios27_custom_params"] as? String ?: "",
             p["ios26_saved_presets"] as? String ?: "",
             p["ios27_saved_presets"] as? String ?: "",
+            p["scoped_glass_configs"] as? String ?: "",
         )
 
         fun local(context: Context): PanelSettings {
@@ -533,6 +616,7 @@ internal data class PanelSettings(
                 .putString("ios27_custom_params", settings.ios27CustomParams)
                 .putString("ios26_saved_presets", settings.ios26SavedPresets)
                 .putString("ios27_saved_presets", settings.ios27SavedPresets)
+                .putString("scoped_glass_configs", settings.scopedGlassConfigs)
                 .putFloat("portrait_position", settings.portraitPosition.coerceIn(-1f, 1f))
                 .putFloat("landscape_position", settings.landscapePosition.coerceIn(-1f, 1f))
                 .putInt("hook_log_level", settings.hookLogLevel)
@@ -769,7 +853,7 @@ class SettingsProvider : ContentProvider() {
         }
         check(isOwnCaller() || isHookProcessCaller()) { "Only the module app or system hook processes can read settings" }
         val settings = PanelSettings.local(context!!)
-        return MatrixCursor(arrayOf("enabled", "size", "tint", "tone", "ringer_button", "dnd_button", "headset_button", "hide_labels", "radius_scale", "dark_tone", "headset_modes", "auto_thin", "left_side", "block_app_volume", "portrait_position", "landscape_position", "hook_log_level", "border_highlight", "length_scale") + VolumeIconStream.entries.map { it.key } + listOf("hide_multi_app_volume", "liquid_glass_material", "glass_style", "liquid_glass_tint", "native_panel_tint", "native_slider_tint", "native_slider_tone", "native_slider_dark_tone", "liquid_panel_tone", "liquid_panel_dark_tone", "liquid_slider_tint", "liquid_slider_tone", "liquid_slider_dark_tone", "dispersion", "native_panel_opacity", "native_slider_opacity", "liquid_panel_opacity", "liquid_slider_opacity", "notification_liquid_glass", "heads_up_liquid_glass", "fluid_cloud_liquid_glass", "fluid_cloud_top_gradient", "control_center_liquid_glass", "lockscreen_liquid_glass", "launcher_liquid_glass", "shade_overlay_tone", "shade_overlay_opacity", "shade_blur_scale", "shade_glass_white_veil", "shade_backdrop_opacity", "glass_corner_radius_dp", "glass_blur_fps", "ios26_preset", "ios26_custom_params", "ios27_preset", "ios27_custom_params", "ios26_saved_presets", "ios27_saved_presets")).apply {
+        return MatrixCursor(arrayOf("enabled", "size", "tint", "tone", "ringer_button", "dnd_button", "headset_button", "hide_labels", "radius_scale", "dark_tone", "headset_modes", "auto_thin", "left_side", "block_app_volume", "portrait_position", "landscape_position", "hook_log_level", "border_highlight", "length_scale") + VolumeIconStream.entries.map { it.key } + listOf("hide_multi_app_volume", "liquid_glass_material", "glass_style", "liquid_glass_tint", "native_panel_tint", "native_slider_tint", "native_slider_tone", "native_slider_dark_tone", "liquid_panel_tone", "liquid_panel_dark_tone", "liquid_slider_tint", "liquid_slider_tone", "liquid_slider_dark_tone", "dispersion", "native_panel_opacity", "native_slider_opacity", "liquid_panel_opacity", "liquid_slider_opacity", "notification_liquid_glass", "heads_up_liquid_glass", "fluid_cloud_liquid_glass", "fluid_cloud_top_gradient", "control_center_liquid_glass", "lockscreen_liquid_glass", "launcher_liquid_glass", "shade_overlay_tone", "shade_overlay_opacity", "shade_blur_scale", "shade_glass_white_veil", "shade_backdrop_opacity", "glass_corner_radius_dp", "glass_blur_fps", "ios26_preset", "ios26_custom_params", "ios27_preset", "ios27_custom_params", "ios26_saved_presets", "ios27_saved_presets", "scoped_glass_configs")).apply {
             addRow(arrayOf<Any?>(
                 if (settings.enabled) 1 else 0, settings.size, settings.tint, settings.tone,
                 if (settings.ringerButton) 1 else 0, if (settings.dndButton) 1 else 0,
@@ -826,6 +910,7 @@ class SettingsProvider : ContentProvider() {
                 settings.ios27CustomParams,
                 settings.ios26SavedPresets,
                 settings.ios27SavedPresets,
+                settings.scopedGlassConfigs,
             ))
         }
     }

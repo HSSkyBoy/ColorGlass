@@ -171,6 +171,8 @@
     <string name="liquid_glass_mode_clear">更透明</string>
     <string name="liquid_glass_mode_balanced">默认</string>
     <string name="liquid_glass_mode_tinted">色调更深</string>
+    <string name="liquid_glass_follow_global">跟随全局</string>
+    <string name="liquid_glass_reset_to_global">恢复跟随全局</string>
     <string name="launcher_liquid_glass_title">桌面液态玻璃</string>
     <string name="scope_launcher">桌面</string>
     <string name="cd_back">返回</string>

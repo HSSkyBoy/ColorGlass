@@ -391,7 +391,8 @@ internal object NativeLauncherGlass {
         ) {
             return
         }
-        val opacityScale = settings.glassOpacityScale()
+        val eff = settings.forFeature(LiquidGlassFeature.LAUNCHER)
+        val opacityScale = eff.glassOpacityScale()
         NativeLiquidGlass.attachDirectBlur(
             host = host,
             drawable = drawable,
@@ -404,7 +405,7 @@ internal object NativeLauncherGlass {
             radiusDp = settings.glassCornerRadiusDp,
             dispersion = settings.dispersion,
             opacityScale = opacityScale,
-            opticalParams = settings.effectiveOpticalParams(settings.glassStyle),
+            opticalParams = eff.effectiveOpticalParams(settings.glassStyle),
             scope = LiquidGlassScope.LAUNCHER,
         )
         entry.lastSettings = settings
@@ -618,6 +619,7 @@ internal object NativeLauncherGlass {
             return
         }
         val density = view.resources.displayMetrics.density.coerceAtLeast(1f)
+        val eff = settings.forFeature(LiquidGlassFeature.LAUNCHER)
         val effect = NativeLiquidGlass.createBackdropGlassEffect(
             host = view,
             width = pillRect.width().toFloat(),
@@ -625,7 +627,7 @@ internal object NativeLauncherGlass {
             radius = radius,
             density = density,
             night = night,
-            settings = settings,
+            settings = eff,
             progress = state.progress,
             offsetX = pillRect.left.toFloat(),
             offsetY = pillRect.top.toFloat(),

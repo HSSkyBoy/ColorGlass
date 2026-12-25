@@ -98,6 +98,6 @@
 - 不保证兼容其他 Android ROM、其他 ColorOS 大版本或不同厂商系统。
 - 安装或更新模块后需要重启 SystemUI；设置页中的“重启作用域”需要 root 权限。
 
-## 开源协议
+## 许可协议
 
-本项目采用 **MIT-NC（MIT Non-Commercial License）** 协议开源，仅限非商业用途使用、修改与分发，禁止未经授权的商业使用或付费打包分发，详见 [LICENSE](LICENSE)。
+本项目采用 **MIT + No Capture License (MITNC-1.1)**（`LicenseRef-MITNC-1.1`，Source-Available License）发布，详见 [LICENSE](LICENSE)。
