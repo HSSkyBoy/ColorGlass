@@ -246,15 +246,19 @@ private fun LiquidGlassFeaturePage(feature: LiquidGlassFeature, dark: Boolean, o
                                     ) { saveSettings(settings.copy(headsUpLiquidGlass = it)) }
                                 }
                                 Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
-                                    Ios27ListRow(
-                                        title = stringResource(R.string.liquid_glass_page_title),
-                                        detail = featureLiquidGlassDetail(settings, feature),
-                                        onClick = openFeatureGlass,
-                                    )
-                                    Ios27ListRow(
-                                        title = stringResource(R.string.test_heads_up_action),
-                                        onClick = triggerTestHeadsUp,
-                                    )
+                                    SettingsListRows(listOf(0, 1)) { idx ->
+                                        when (idx) {
+                                            0 -> Ios27ListRow(
+                                                title = stringResource(R.string.liquid_glass_page_title),
+                                                detail = featureLiquidGlassDetail(settings, feature),
+                                                onClick = openFeatureGlass,
+                                            )
+                                            else -> Ios27ListRow(
+                                                title = stringResource(R.string.test_heads_up_action),
+                                                onClick = triggerTestHeadsUp,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             LiquidGlassFeature.FLUID_CLOUD -> {
@@ -265,15 +269,19 @@ private fun LiquidGlassFeaturePage(feature: LiquidGlassFeature, dark: Boolean, o
                                     ) { saveSettings(settings.copy(fluidCloudLiquidGlass = it)) }
                                 }
                                 Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
-                                    Ios27ListRow(
-                                        title = stringResource(R.string.liquid_glass_page_title),
-                                        detail = featureLiquidGlassDetail(settings, feature),
-                                        onClick = openFeatureGlass,
-                                    )
-                                    SettingSwitchRow(
-                                        title = stringResource(R.string.fluid_cloud_top_gradient_title),
-                                        checked = settings.fluidCloudTopGradient,
-                                    ) { saveSettings(settings.copy(fluidCloudTopGradient = it)) }
+                                    SettingsListRows(listOf(0, 1)) { idx ->
+                                        when (idx) {
+                                            0 -> Ios27ListRow(
+                                                title = stringResource(R.string.liquid_glass_page_title),
+                                                detail = featureLiquidGlassDetail(settings, feature),
+                                                onClick = openFeatureGlass,
+                                            )
+                                            else -> SettingSwitchRow(
+                                                title = stringResource(R.string.fluid_cloud_top_gradient_title),
+                                                checked = settings.fluidCloudTopGradient,
+                                            ) { saveSettings(settings.copy(fluidCloudTopGradient = it)) }
+                                        }
+                                    }
                                 }
                             }
                             LiquidGlassFeature.LOCKSCREEN -> {

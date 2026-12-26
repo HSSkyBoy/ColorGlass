@@ -99,7 +99,7 @@ internal object NativeClockLiquidGlass {
 
         val appContext = resolveAppContext(view.context) ?: return false
         val settings = PanelSettings.read(appContext)
-        if (!settings.enabled || !settings.lockscreenLiquidGlass) return false
+        if (!settings.enabled || !settings.lockscreenLiquidGlass || !settings.lockscreenClockLiquidGlass) return false
 
         // Keep AOD native to avoid dark blur or burn-in while screen is dozing.
         val pm = runCatching { appContext.getSystemService(PowerManager::class.java) }.getOrNull()
@@ -159,7 +159,8 @@ internal object NativeClockLiquidGlass {
             }
 
             val isIos27 = settings.glassStyle == LiquidGlassStyle.IOS27
-            val tint = computeClockTint(view.currentTextColor, isIos27, settings.shadeOverlayOpacity)
+            val lockscreenSettings = settings.forFeature(LiquidGlassFeature.LOCKSCREEN)
+            val tint = computeClockTint(view.currentTextColor, isIos27, lockscreenSettings.shadeOverlayOpacity)
             val minDim = min(w, h).toFloat()
             val bevelPx = (if (isIos27) 14f else 18f) * density
             val refractionPx = (if (isIos27) 18f else 24f) * density * (minDim / (110f * density)).coerceIn(0.55f, 1.25f)

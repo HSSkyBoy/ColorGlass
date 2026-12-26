@@ -220,25 +220,31 @@ internal fun LiquidGlassPage(
                             defaultLabel = stringResource(R.string.liquid_glass_preset_default),
                             customLabel = stringResource(R.string.liquid_glass_preset_custom),
                         )
+                        val actionRows = buildList {
+                            add(0)
+                            if (target.feature != null && hasOverride) add(1)
+                        }
                         Ios27ListSection {
-                            Ios27ListRow(
-                                title = stringResource(R.string.liquid_glass_custom_title),
-                                detail = "$styleLabel · $presetLabel",
-                                onClick = {
-                                    context.startActivity(LiquidGlassCustomActivity.createIntent(context, target))
-                                },
-                            )
-                            if (target.feature != null && hasOverride) {
-                                Ios27ListRow(
-                                    title = stringResource(R.string.liquid_glass_reset_to_global),
-                                    onClick = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        val refreshed = AppAppearance.resetFeatureOverride(context, target)
-                                        settings = refreshed
-                                        tintLevel = refreshed.shadeOverlayOpacity.coerceIn(0f, 1f)
-                                        hasOverride = false
-                                    },
-                                )
+                            SettingsListRows(actionRows) { idx ->
+                                when (idx) {
+                                    0 -> Ios27ListRow(
+                                        title = stringResource(R.string.liquid_glass_custom_title),
+                                        detail = "$styleLabel · $presetLabel",
+                                        onClick = {
+                                            context.startActivity(LiquidGlassCustomActivity.createIntent(context, target))
+                                        },
+                                    )
+                                    else -> Ios27ListRow(
+                                        title = stringResource(R.string.liquid_glass_reset_to_global),
+                                        onClick = {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            val refreshed = AppAppearance.resetFeatureOverride(context, target)
+                                            settings = refreshed
+                                            tintLevel = refreshed.shadeOverlayOpacity.coerceIn(0f, 1f)
+                                            hasOverride = false
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

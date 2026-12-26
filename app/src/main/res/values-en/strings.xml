@@ -31,6 +31,7 @@
     <string name="fluid_cloud_top_gradient_title">Fluid Cloud Top Dark Gradient</string>
     <string name="control_center_liquid_glass_title">Control Center</string>
     <string name="lockscreen_liquid_glass_title">Lock Screen</string>
+    <string name="lockscreen_clock_liquid_glass_title">Lock Screen Clock</string>
     <string name="shade_glass_white_veil_title">Translucent White Veil</string>
     <string name="glass_corner_radius_title">Corner Radius</string>
     <string name="glass_corner_radius_value">Corner Radius · %1$d dp</string>

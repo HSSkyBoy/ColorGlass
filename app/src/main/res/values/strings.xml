@@ -31,6 +31,7 @@
     <string name="fluid_cloud_top_gradient_title">流体云顶部黑色渐变</string>
     <string name="control_center_liquid_glass_title">控制中心</string>
     <string name="lockscreen_liquid_glass_title">锁屏界面</string>
+    <string name="lockscreen_clock_liquid_glass_title">锁屏时钟</string>
     <string name="shade_glass_white_veil_title">玻璃透明白底</string>
     <string name="glass_corner_radius_title">统一圆角半径</string>
     <string name="glass_corner_radius_value">统一圆角半径 · %1$d dp</string>

@@ -48,6 +48,14 @@ class PanelSettingsTest {
         }
     }
 
+    @Test fun lockscreenClockLiquidGlassDefaultsOffAndSurvivesBackup() {
+        assertFalse(PanelSettings.fromValues(emptyMap<String, Any?>()).lockscreenClockLiquidGlass)
+        val enabled = PanelSettings.fromValues(mapOf("lockscreen_clock_liquid_glass" to true))
+        assertTrue(enabled.lockscreenClockLiquidGlass)
+        val restored = PanelSettingsJson.decode(PanelSettingsJson.encode(enabled)).getOrThrow()
+        assertTrue(restored.lockscreenClockLiquidGlass)
+    }
+
     @Test fun unifiedRadiusDefaultsToAutomaticAndSurvivesBackup() {
         assertEquals(0, PanelSettings.fromValues(emptyMap<String, Any?>()).glassCornerRadiusDp)
         val custom = PanelSettingsJson.decode("""{"glass_corner_radius_dp":21}""").getOrThrow()

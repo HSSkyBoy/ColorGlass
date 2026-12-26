@@ -149,6 +149,7 @@ internal data class PanelSettings(
     val fluidCloudTopGradient: Boolean = true,
     val controlCenterLiquidGlass: Boolean = false,
     val lockscreenLiquidGlass: Boolean = false,
+    val lockscreenClockLiquidGlass: Boolean = false,
     val launcherLiquidGlass: Boolean = false,
     val shadeOverlayTone: Float = 0f,
     val shadeOverlayOpacity: Float = DEFAULT_TINT_OPACITY,
@@ -454,6 +455,7 @@ internal data class PanelSettings(
                         c.getColumnIndex("fluid_cloud_top_gradient").let { it < 0 || c.getInt(it) != 0 },
                         c.getColumnIndex("control_center_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
                         c.getColumnIndex("lockscreen_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
+                        c.getColumnIndex("lockscreen_clock_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
                         c.getColumnIndex("launcher_liquid_glass").let { it >= 0 && c.getInt(it) != 0 },
                         c.getColumnIndex("shade_overlay_tone").let { if (it >= 0) c.getFloat(it).coerceIn(-1f, 1f) else 0f },
                         c.getColumnIndex("shade_overlay_opacity").let { if (it >= 0) c.getFloat(it).coerceIn(0f, 1f) else DEFAULT_TINT_OPACITY },
@@ -531,6 +533,7 @@ internal data class PanelSettings(
             p["fluid_cloud_top_gradient"] as? Boolean ?: true,
             p["control_center_liquid_glass"] as? Boolean ?: false,
             p["lockscreen_liquid_glass"] as? Boolean ?: false,
+            p["lockscreen_clock_liquid_glass"] as? Boolean ?: false,
             p["launcher_liquid_glass"] as? Boolean ?: false,
             (p["shade_overlay_tone"] as? Float ?: 0f).coerceIn(-1f, 1f),
             (p["shade_overlay_opacity"] as? Float ?: DEFAULT_TINT_OPACITY).coerceIn(0f, 1f),
@@ -602,6 +605,7 @@ internal data class PanelSettings(
                 .putBoolean("fluid_cloud_top_gradient", settings.fluidCloudTopGradient)
                 .putBoolean("control_center_liquid_glass", settings.controlCenterLiquidGlass)
                 .putBoolean("lockscreen_liquid_glass", settings.lockscreenLiquidGlass)
+                .putBoolean("lockscreen_clock_liquid_glass", settings.lockscreenClockLiquidGlass)
                 .putBoolean("launcher_liquid_glass", settings.launcherLiquidGlass)
                 .putFloat("shade_overlay_tone", settings.shadeOverlayTone.coerceIn(-1f, 1f))
                 .putFloat("shade_overlay_opacity", settings.shadeOverlayOpacity.coerceIn(0f, 1f))
@@ -853,7 +857,7 @@ class SettingsProvider : ContentProvider() {
         }
         check(isOwnCaller() || isHookProcessCaller()) { "Only the module app or system hook processes can read settings" }
         val settings = PanelSettings.local(context!!)
-        return MatrixCursor(arrayOf("enabled", "size", "tint", "tone", "ringer_button", "dnd_button", "headset_button", "hide_labels", "radius_scale", "dark_tone", "headset_modes", "auto_thin", "left_side", "block_app_volume", "portrait_position", "landscape_position", "hook_log_level", "border_highlight", "length_scale") + VolumeIconStream.entries.map { it.key } + listOf("hide_multi_app_volume", "liquid_glass_material", "glass_style", "liquid_glass_tint", "native_panel_tint", "native_slider_tint", "native_slider_tone", "native_slider_dark_tone", "liquid_panel_tone", "liquid_panel_dark_tone", "liquid_slider_tint", "liquid_slider_tone", "liquid_slider_dark_tone", "dispersion", "native_panel_opacity", "native_slider_opacity", "liquid_panel_opacity", "liquid_slider_opacity", "notification_liquid_glass", "heads_up_liquid_glass", "fluid_cloud_liquid_glass", "fluid_cloud_top_gradient", "control_center_liquid_glass", "lockscreen_liquid_glass", "launcher_liquid_glass", "shade_overlay_tone", "shade_overlay_opacity", "shade_blur_scale", "shade_glass_white_veil", "shade_backdrop_opacity", "glass_corner_radius_dp", "glass_blur_fps", "ios26_preset", "ios26_custom_params", "ios27_preset", "ios27_custom_params", "ios26_saved_presets", "ios27_saved_presets", "scoped_glass_configs")).apply {
+        return MatrixCursor(arrayOf("enabled", "size", "tint", "tone", "ringer_button", "dnd_button", "headset_button", "hide_labels", "radius_scale", "dark_tone", "headset_modes", "auto_thin", "left_side", "block_app_volume", "portrait_position", "landscape_position", "hook_log_level", "border_highlight", "length_scale") + VolumeIconStream.entries.map { it.key } + listOf("hide_multi_app_volume", "liquid_glass_material", "glass_style", "liquid_glass_tint", "native_panel_tint", "native_slider_tint", "native_slider_tone", "native_slider_dark_tone", "liquid_panel_tone", "liquid_panel_dark_tone", "liquid_slider_tint", "liquid_slider_tone", "liquid_slider_dark_tone", "dispersion", "native_panel_opacity", "native_slider_opacity", "liquid_panel_opacity", "liquid_slider_opacity", "notification_liquid_glass", "heads_up_liquid_glass", "fluid_cloud_liquid_glass", "fluid_cloud_top_gradient", "control_center_liquid_glass", "lockscreen_liquid_glass", "lockscreen_clock_liquid_glass", "launcher_liquid_glass", "shade_overlay_tone", "shade_overlay_opacity", "shade_blur_scale", "shade_glass_white_veil", "shade_backdrop_opacity", "glass_corner_radius_dp", "glass_blur_fps", "ios26_preset", "ios26_custom_params", "ios27_preset", "ios27_custom_params", "ios26_saved_presets", "ios27_saved_presets", "scoped_glass_configs")).apply {
             addRow(arrayOf<Any?>(
                 if (settings.enabled) 1 else 0, settings.size, settings.tint, settings.tone,
                 if (settings.ringerButton) 1 else 0, if (settings.dndButton) 1 else 0,
@@ -896,6 +900,7 @@ class SettingsProvider : ContentProvider() {
                 if (settings.fluidCloudTopGradient) 1 else 0,
                 if (settings.controlCenterLiquidGlass) 1 else 0,
                 if (settings.lockscreenLiquidGlass) 1 else 0,
+                if (settings.lockscreenClockLiquidGlass) 1 else 0,
                 if (settings.launcherLiquidGlass) 1 else 0,
                 settings.shadeOverlayTone,
                 settings.shadeOverlayOpacity,
