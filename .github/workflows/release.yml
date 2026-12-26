@@ -23,8 +23,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          submodules: true
           fetch-depth: 0
+
+      - name: Checkout LiquidGlassUI submodule
+        run: git -c submodule.recurse=false submodule update --init LiquidGlassUI
 
       - name: Setup JDK 21
         uses: actions/setup-java@v4
