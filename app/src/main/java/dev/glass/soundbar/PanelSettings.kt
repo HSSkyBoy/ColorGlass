@@ -366,7 +366,7 @@ internal data class PanelSettings(
         const val DEFAULT_DISPERSION = 0f
         const val DEFAULT_TINT_OPACITY = 0.5f
         const val MAX_GLASS_RADIUS_DP = 48
-        val uri: Uri by lazy { Uri.parse("content://dev.glass.soundbar.settings/config") }
+        val uri: Uri by lazy { Uri.parse("content://${BuildConfig.APPLICATION_ID}.settings/config") }
         private var remote: SharedPreferences? = null
         @Volatile private var remoteCache: PanelSettings? = null
         private val remoteListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->

@@ -15,7 +15,7 @@ android {
     namespace = "dev.glass.soundbar"
     compileSdk = 37
     defaultConfig {
-        applicationId = "dev.glass.soundbar"
+        applicationId = "io.github.sultlus.colorglass"
         minSdk = 33
         targetSdk = 36
         versionCode = 89

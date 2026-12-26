@@ -28,7 +28,7 @@ def shell(command, root=False):
     return adb("shell", "su -c " + shlex.quote(command) if root else command)
 
 
-prefs = "/data/user/0/dev.glass.soundbar/shared_prefs/panel.xml"
+prefs = "/data/user/0/io.github.sultlus.colorglass/shared_prefs/panel.xml"
 state_file = output / "temporary-log-level.json"
 if args.action in ("debug", "restore"):
     original = shell("cat " + prefs, root=True)
@@ -44,7 +44,7 @@ if args.action in ("debug", "restore"):
     else:
         level = json.loads(state_file.read_text(encoding="utf-8"))["original"]
     # Stop only this module's settings app, preserving all other preference values.
-    shell("am force-stop dev.glass.soundbar")
+    shell("am force-stop io.github.sultlus.colorglass")
     original = shell("cat " + prefs, root=True)
     updated, count = re.subn(pattern, lambda m: m[1] + str(level).encode() + m[3], original)
     if count != 1:
@@ -60,7 +60,7 @@ if args.action in ("debug", "restore"):
             shell("cat " + scratch + " > " + prefs, root=True)
         finally:
             shell("rm -f " + scratch)
-    shell("am start -W -n dev.glass.soundbar/.Launcher")
+    shell("am start -W -n io.github.sultlus.colorglass/.Launcher")
     time.sleep(1)
     if args.action == "restore":
         state_file.replace(output / "restored-log-level.json")
@@ -69,7 +69,7 @@ else:
     stamp = str(time.time_ns())
     (output / (stamp + "-screen.png")).write_bytes(adb("exec-out", "screencap", "-p"))
     for name, command, root in [
-        ("hook", "tail -n 200 /data/user/0/dev.glass.soundbar/files/soundbar-debug.log", True),
+        ("hook", "tail -n 200 /data/user/0/io.github.sultlus.colorglass/files/soundbar-debug.log", True),
         ("sysui", "dumpsys activity service com.android.systemui/.SystemUIService", False),
         ("window", "dumpsys window windows", False),
         ("activity", "dumpsys activity activities", False),

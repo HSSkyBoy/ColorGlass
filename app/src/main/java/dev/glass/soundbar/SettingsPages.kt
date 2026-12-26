@@ -220,7 +220,7 @@ internal fun HomeTabContent(
 
 private const val PROJECT_REPO_URL = "https://github.com/SUlTlUS/ColorGlass"
 private const val PROJECT_RELEASES_URL = "https://github.com/SUlTlUS/ColorGlass/releases"
-private const val LSPOSED_REPO_URL = "https://modules.lsposed.org/module/dev.glass.soundbar"
+private const val LSPOSED_REPO_URL = "https://modules.lsposed.org/module/io.github.sultlus.colorglass"
 
 private sealed interface AboutRow {
     data class Info(val title: String, val value: String) : AboutRow

@@ -127,7 +127,7 @@ jobs:
         if: steps.package.outputs.sync_lsposed == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          repository: Xposed-Modules-Repo/dev.glass.soundbar
+          repository: Xposed-Modules-Repo/io.github.sultlus.colorglass
           token: ${{ secrets.LSPOSED_REPO_TOKEN }}
           tag_name: ${{ steps.package.outputs.tag }}
           name: ${{ github.event.repository.name }} ${{ steps.package.outputs.tag }}
