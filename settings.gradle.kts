@@ -20,7 +20,7 @@ dependencyResolutionManagement {
         maven { url = uri("https://jitpack.io") }
     }
 }
-rootProject.name = "GlassSoundbar"
+rootProject.name = "ColorGlass"
 include(":app")
 
 if (!providers.gradleProperty("liquidglassRepo").isPresent) {

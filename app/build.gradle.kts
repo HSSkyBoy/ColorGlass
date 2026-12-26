@@ -5,6 +5,7 @@ import java.util.Properties
 val releaseSigningProperties = Properties().apply {
     rootProject.file("signing.properties").takeIf { it.isFile }?.inputStream()?.use(::load)
 }
+val hasReleaseSigning = !releaseSigningProperties.getProperty("storeFile").isNullOrBlank()
 
 plugins {
     id("com.android.application")
@@ -20,17 +21,21 @@ android {
         versionCode = 88
         versionName = "2.0.0"
     }
-    signingConfigs {
-        create("releaseDistribution") {
-            storeFile = file(releaseSigningProperties.getProperty("storeFile", ""))
-            storePassword = releaseSigningProperties.getProperty("storePassword")
-            keyAlias = releaseSigningProperties.getProperty("keyAlias")
-            keyPassword = releaseSigningProperties.getProperty("keyPassword")
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("releaseDistribution") {
+                storeFile = file(releaseSigningProperties.getProperty("storeFile"))
+                storePassword = releaseSigningProperties.getProperty("storePassword")
+                keyAlias = releaseSigningProperties.getProperty("keyAlias")
+                keyPassword = releaseSigningProperties.getProperty("keyPassword")
+            }
         }
     }
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("releaseDistribution")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("releaseDistribution")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

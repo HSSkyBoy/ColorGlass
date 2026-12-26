@@ -1,6 +1,6 @@
 <div align="center">
 
-# 音量面板 · GlassSoundbar
+# ColorGlass
 
 面向 ColorOS 17 的 LSPosed 增强模块，在保留原生交互体验的同时，定制音量面板、快捷操作与系统级液态玻璃视觉效果。
 
@@ -15,7 +15,7 @@
 
 ## 简介
 
-**GlassSoundbar（音量面板）** 是一款专为 ColorOS 17 打造的开源系统增强模块。它基于系统原生音量面板与界面交互进行扩展，在不破坏原有使用习惯的前提下，提供丰富的布局定制、快捷控制以及 iOS 26 / iOS 27 风格的液态玻璃（Liquid Glass）视觉体验。
+**ColorGlass** 是一款专为 ColorOS 17 打造的开源系统增强模块。它基于系统原生音量面板与界面交互进行扩展，在不破坏原有使用习惯的前提下，提供丰富的布局定制、快捷控制以及 iOS 26 / iOS 27 风格的液态玻璃（Liquid Glass）视觉体验。
 
 ## 核心特性
 
@@ -49,7 +49,7 @@
 ## 安装与使用
 
 1. 下载并安装最新版本的 APK。
-2. 打开 LSPosed 管理器，启用 **音量面板** 模块。
+2. 打开 LSPosed 管理器，启用 **ColorGlass** 模块。
 3. 勾选需要的作用域：
    - **必选**：系统界面（`com.android.systemui`）
    - **按需**：系统桌面（桌面文件夹与抽屉效果）、系统框架（禁止应用覆盖系统音量条，勾选后需重启手机）、游戏助手（关闭游戏自动多应用音量条）
@@ -60,8 +60,8 @@
 本项目以 Git 子模块形式引入 [LiquidGlassUI](https://github.com/SUlTlUS/LiquidGlassUI)：
 
 ```bash
-git clone --recursive https://github.com/SUlTlUS/soundpanel.git
-cd soundpanel
+git clone --recursive https://github.com/SUlTlUS/ColorGlass.git
+cd ColorGlass
 ./gradlew assembleDebug
 ```
 
