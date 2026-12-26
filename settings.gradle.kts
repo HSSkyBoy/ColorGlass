@@ -26,7 +26,7 @@ include(":app")
 if (!providers.gradleProperty("liquidglassRepo").isPresent) {
     val liquidGlassDir = providers.gradleProperty("liquidglassDir").orNull
         ?.let(::file)
-        ?: file("third_party/LiquidGlassUI")
+        ?: file("LiquidGlassUI")
     if (!liquidGlassDir.resolve("settings.gradle.kts").isFile) {
         throw GradleException(
             "LiquidGlassUI submodule not found at ${liquidGlassDir.absolutePath}. " +

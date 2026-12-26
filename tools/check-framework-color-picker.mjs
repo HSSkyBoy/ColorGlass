@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 // Guard against silently redesigning the imported framework picker again.
 const root = fileURLToPath(new URL('../', import.meta.url));
-const framework = process.argv[2] ?? resolve(root, 'third_party/LiquidGlassUI');
+const framework = process.argv[2] ?? resolve(root, 'LiquidGlassUI');
 const sampleDir = existsSync(resolve(framework, 'android/sample'))
     ? resolve(framework, 'android/sample')
     : resolve(framework, 'sample');
