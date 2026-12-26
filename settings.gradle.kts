@@ -30,7 +30,7 @@ if (!providers.gradleProperty("liquidglassRepo").isPresent) {
     if (!liquidGlassDir.resolve("settings.gradle.kts").isFile) {
         throw GradleException(
             "LiquidGlassUI submodule not found at ${liquidGlassDir.absolutePath}. " +
-                "Run `git submodule update --init --recursive` or pass -PliquidglassRepo=<maven-dir>."
+                "Run `git submodule update --init` or pass -PliquidglassRepo=<maven-dir>."
         )
     }
     val rootLocalProps = file("local.properties")

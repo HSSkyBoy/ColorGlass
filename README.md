@@ -60,15 +60,16 @@
 本项目以 Git 子模块形式引入 [LiquidGlassUI](https://github.com/SUlTlUS/LiquidGlassUI)：
 
 ```bash
-git clone --recursive https://github.com/SUlTlUS/ColorGlass.git
+git clone https://github.com/SUlTlUS/ColorGlass.git
 cd ColorGlass
+git submodule update --init
 ./gradlew assembleDebug
 ```
 
 如果此前已克隆主仓库但未拉取子模块，请先执行：
 
 ```bash
-git submodule update --init --recursive
+git submodule update --init
 ```
 
 ## 致谢
