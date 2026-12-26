@@ -7,7 +7,7 @@
 ![Platform](https://img.shields.io/badge/Platform-ColorOS%2017%20%7C%20Android%2013%2B-3DDC84?logo=android&logoColor=white)
 ![Framework](https://img.shields.io/badge/Framework-LSPosed-6C5CE7)
 ![UI](https://img.shields.io/badge/UI-LiquidGlassUI-0A84FF)
-![License](https://img.shields.io/badge/License-MITNC--1.1-orange)
+![License](https://img.shields.io/badge/License-GPL--3.0-blue)
 
 </div>
 
@@ -74,6 +74,7 @@ git submodule update --init
 
 ## 致谢
 
+- [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（Kyant0，Apache-2.0）— 提供液态玻璃背景采样、图形与交互预览基础
 - [LiquidGlassUI](https://github.com/SUlTlUS/LiquidGlassUI) — 提供液态玻璃组件与界面框架
 - [LSPosed](https://github.com/LSPosed/LSPosed) — 提供模块运行框架
 
@@ -84,4 +85,6 @@ git submodule update --init
 
 ## 许可协议
 
-本项目采用 **MIT + No Capture License (MITNC-1.1)**（`LicenseRef-MITNC-1.1`）发布，详情请参阅 [LICENSE](LICENSE)。
+本项目采用 **GNU General Public License v3.0 (GPL-3.0)** 发布，详情请参阅 [LICENSE](LICENSE)。
+
+第三方开源组件保留其各自原有许可协议。其中 [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) 采用 **Apache License 2.0**（与 GPL-3.0 兼容），声明与完整许可文本请参阅 [NOTICE](NOTICE) 与 [LICENSES/Apache-2.0-AndroidLiquidGlass.txt](LICENSES/Apache-2.0-AndroidLiquidGlass.txt)。
