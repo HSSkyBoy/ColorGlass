@@ -136,6 +136,10 @@
     <string name="about_system">系统</string>
     <string name="about_system_version">系统版本</string>
     <string name="about_device_model">设备型号</string>
+    <string name="about_project_repo">项目主页</string>
+    <string name="about_check_updates">检查更新</string>
+    <string name="about_lsposed_repo">LSPosed 仓库</string>
+    <string name="toast_open_link_failed">无法打开链接</string>
 
     <!-- Confirmation Dialogs -->
     <string name="dialog_cancel">取消</string>

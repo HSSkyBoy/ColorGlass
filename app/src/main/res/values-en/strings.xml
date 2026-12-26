@@ -136,6 +136,10 @@
     <string name="about_system">System</string>
     <string name="about_system_version">OS Version</string>
     <string name="about_device_model">Device Model</string>
+    <string name="about_project_repo">Project Repository</string>
+    <string name="about_check_updates">Check for Updates</string>
+    <string name="about_lsposed_repo">LSPosed Repository</string>
+    <string name="toast_open_link_failed">Unable to open link</string>
 
     <!-- Confirmation Dialogs -->
     <string name="dialog_cancel">Cancel</string>

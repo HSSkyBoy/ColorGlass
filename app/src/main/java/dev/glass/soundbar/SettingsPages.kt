@@ -1,5 +1,8 @@
 package dev.glass.soundbar
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.text.format.Formatter
 import android.view.View
@@ -179,28 +182,58 @@ internal fun HomeTabContent(
         )
     }
     Ios27ListSection(title = stringResource(R.string.section_about)) {
+        val context = LocalContext.current
         val colors = LocalIos27PageColors.current
         SettingsListRows(
             listOf(
-                stringResource(R.string.about_module_version) to BuildConfig.VERSION_NAME,
-                stringResource(R.string.about_system) to "Android ${Build.VERSION.RELEASE}",
-                stringResource(R.string.about_system_version) to Build.DISPLAY.removePrefix("${Build.MODEL}_"),
-                stringResource(R.string.about_device_model) to "${Build.MANUFACTURER} ${Build.MODEL}",
+                AboutRow.Info(stringResource(R.string.about_module_version), BuildConfig.VERSION_NAME),
+                AboutRow.Info(stringResource(R.string.about_system), "Android ${Build.VERSION.RELEASE}"),
+                AboutRow.Info(stringResource(R.string.about_system_version), Build.DISPLAY.removePrefix("${Build.MODEL}_")),
+                AboutRow.Info(stringResource(R.string.about_device_model), "${Build.MANUFACTURER} ${Build.MODEL}"),
+                AboutRow.Link(stringResource(R.string.about_project_repo), detail = "GitHub", url = PROJECT_REPO_URL),
+                AboutRow.Link(stringResource(R.string.about_check_updates), detail = "Releases", url = PROJECT_RELEASES_URL),
+                AboutRow.Link(stringResource(R.string.about_lsposed_repo), url = LSPOSED_REPO_URL),
             ),
-        ) { (title, value) ->
-            Ios27ListRow(
-                title = title,
-                trailing = {
-                    Text(
-                        value,
-                        color = colors.secondaryLabel,
-                        style = Ios27Tokens.Type.Body,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.widthIn(max = 200.dp),
-                    )
-                },
-            )
+        ) { row ->
+            when (row) {
+                is AboutRow.Info -> Ios27ListRow(
+                    title = row.title,
+                    trailing = {
+                        Text(
+                            row.value,
+                            color = colors.secondaryLabel,
+                            style = Ios27Tokens.Type.Body,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.widthIn(max = 200.dp),
+                        )
+                    },
+                )
+                is AboutRow.Link -> Ios27ListRow(
+                    title = row.title,
+                    detail = row.detail,
+                    onClick = { openExternalUrl(context, row.url) },
+                )
+            }
         }
+    }
+}
+
+private const val PROJECT_REPO_URL = "https://github.com/SUlTlUS/ColorGlass"
+private const val PROJECT_RELEASES_URL = "https://github.com/SUlTlUS/ColorGlass/releases"
+private const val LSPOSED_REPO_URL = "https://modules.lsposed.org/module/dev.glass.soundbar"
+
+private sealed interface AboutRow {
+    data class Info(val title: String, val value: String) : AboutRow
+    data class Link(val title: String, val detail: String? = null, val url: String) : AboutRow
+}
+
+private fun openExternalUrl(context: Context, url: String) {
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }.onFailure {
+        Toast.makeText(context, R.string.toast_open_link_failed, Toast.LENGTH_SHORT).show()
     }
 }
 
