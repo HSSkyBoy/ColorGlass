@@ -7,32 +7,52 @@ import android.os.Build
 import android.text.format.Formatter
 import android.view.View
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import dev.liquidglass.ios27.Ios27DisclosureIndicator
 import dev.liquidglass.ios27.Ios27ListRow
 import dev.liquidglass.ios27.Ios27ListSection
 import dev.liquidglass.ios27.Ios27Tokens
+import dev.liquidglass.ios27.LocalIos27ListTypography
 import dev.liquidglass.ios27.LocalIos27PageColors
 import kotlinx.coroutines.delay
 
@@ -138,6 +158,15 @@ private enum class InterfaceSectionRow { MATERIAL, LIQUID_GLASS }
 private enum class ConfigSectionRow { EXPORT, IMPORT, RESET }
 private enum class LogSectionRow { LEVEL, EXPORT, CLEAR }
 
+private val ScopeReadyColor = Color(0xFF34C759)
+private val ScopeWarningColor = Color(0xFFFF9F0A)
+
+private data class ScopeStatusItem(
+    val label: String,
+    val active: Boolean,
+    val required: Boolean,
+)
+
 @Composable
 internal fun HomeTabContent(
     active: Boolean,
@@ -145,33 +174,49 @@ internal fun HomeTabContent(
     onRequestScope: () -> Unit,
     onOpenSponsor: () -> Unit,
 ) {
-    val scopeDetail = if (!scopeSnapshot.connected) {
-        stringResource(R.string.scope_disconnected)
-    } else {
-        listOf(
-            stringResource(R.string.scope_systemui) to scopeSnapshot.systemUi,
-            stringResource(R.string.scope_system) to scopeSnapshot.systemFramework,
-            stringResource(R.string.scope_games) to scopeSnapshot.gameSpace,
-            stringResource(R.string.scope_launcher) to scopeSnapshot.launcher,
-        ).joinToString(" · ") { (name, ok) -> "$name ${if (ok) "✓" else "✕"}" }
-    }
     val allScopesReady = scopeSnapshot.systemUi && scopeSnapshot.systemFramework &&
         scopeSnapshot.gameSpace && scopeSnapshot.launcher
     Ios27ListSection(title = stringResource(R.string.section_module)) {
+        val colors = LocalIos27PageColors.current
         SettingsListRows(HomeStatusSectionRow.entries) { row ->
             when (row) {
                 HomeStatusSectionRow.STATUS -> Ios27ListRow(
                     title = stringResource(R.string.row_lsposed),
-                    detail = stringResource(if (active) R.string.status_ready else R.string.status_inactive),
                     onClick = if (active) null else onRequestScope,
                     disclosure = !active,
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) ScopeReadyColor else ScopeWarningColor),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(if (active) R.string.status_ready else R.string.status_inactive),
+                                color = if (active) colors.secondaryLabel else ScopeWarningColor,
+                                style = Ios27Tokens.Type.Body,
+                            )
+                        }
+                    },
                 )
-                HomeStatusSectionRow.SCOPES -> Ios27ListRow(
-                    title = stringResource(R.string.row_scope_details),
-                    detail = scopeDetail,
-                    onClick = if (allScopesReady) null else onRequestScope,
-                    disclosure = !allScopesReady,
-                )
+                HomeStatusSectionRow.SCOPES -> {
+                    if (!scopeSnapshot.connected) {
+                        Ios27ListRow(
+                            title = stringResource(R.string.row_scope_details),
+                            detail = stringResource(R.string.scope_disconnected),
+                            onClick = onRequestScope,
+                            disclosure = true,
+                        )
+                    } else {
+                        HomeScopeStatusRow(
+                            scopeSnapshot = scopeSnapshot,
+                            allScopesReady = allScopesReady,
+                            onRequestScope = onRequestScope,
+                        )
+                    }
+                }
             }
         }
     }
@@ -234,6 +279,108 @@ private fun openExternalUrl(context: Context, url: String) {
         )
     }.onFailure {
         Toast.makeText(context, R.string.toast_open_link_failed, Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+private fun HomeScopeStatusRow(
+    scopeSnapshot: ActivationStatus.ScopeSnapshot,
+    allScopesReady: Boolean,
+    onRequestScope: () -> Unit,
+) {
+    val colors = LocalIos27PageColors.current
+    val items = listOf(
+        ScopeStatusItem(stringResource(R.string.scope_systemui), scopeSnapshot.systemUi, required = true),
+        ScopeStatusItem(stringResource(R.string.scope_system), scopeSnapshot.systemFramework, required = true),
+        ScopeStatusItem(stringResource(R.string.scope_games), scopeSnapshot.gameSpace, required = false),
+        ScopeStatusItem(stringResource(R.string.scope_launcher), scopeSnapshot.launcher, required = false),
+    )
+    val readyCount = items.count { it.active }
+    val clickModifier = if (allScopesReady) Modifier else Modifier.clickable(onClick = onRequestScope)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(clickModifier)
+            .padding(horizontal = Ios27Tokens.RowPadding.dp, vertical = 14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.row_scope_details),
+                color = colors.label,
+                style = LocalIos27ListTypography.current.title,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "$readyCount/${items.size}",
+                color = if (allScopesReady) ScopeReadyColor else colors.secondaryLabel,
+                style = Ios27Tokens.Type.Subheadline,
+            )
+            if (!allScopesReady) {
+                Spacer(Modifier.width(4.dp))
+                Ios27DisclosureIndicator()
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ScopeStatusPill(items[0], Modifier.weight(1f))
+            ScopeStatusPill(items[1], Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ScopeStatusPill(items[2], Modifier.weight(1f))
+            ScopeStatusPill(items[3], Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun ScopeStatusPill(item: ScopeStatusItem, modifier: Modifier = Modifier) {
+    val colors = LocalIos27PageColors.current
+    val backgroundColor = when {
+        item.active -> ScopeReadyColor.copy(alpha = 0.13f)
+        item.required -> ScopeWarningColor.copy(alpha = 0.14f)
+        else -> colors.separator.copy(alpha = 0.35f)
+    }
+    val iconTint = when {
+        item.active -> ScopeReadyColor
+        item.required -> ScopeWarningColor
+        else -> colors.secondaryLabel
+    }
+    val textColor = when {
+        item.active -> colors.label
+        item.required -> ScopeWarningColor
+        else -> colors.secondaryLabel
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(backgroundColor)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = if (item.active) Icons.Rounded.Check else Icons.Rounded.Close,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = item.label,
+            color = textColor,
+            style = Ios27Tokens.Type.Footnote,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
