@@ -53,10 +53,7 @@ import dev.liquidglass.ios27.Ios27Tokens
 import dev.liquidglass.ios27.LocalIos27PageColors
 import kotlin.math.roundToInt
 
-internal fun MaterialStyle.toGlassStandard(): GlassStandard = when (this) {
-    MaterialStyle.IOS_26 -> GlassStandard.Ios26
-    MaterialStyle.COLOR_OS_17, MaterialStyle.IOS_27 -> GlassStandard.Ios27
-}
+internal fun MaterialStyle.toGlassStandard(): GlassStandard = GlassStandard.Ios27
 
 internal data class SettingsAppearanceState(
     val material: MaterialStyle,

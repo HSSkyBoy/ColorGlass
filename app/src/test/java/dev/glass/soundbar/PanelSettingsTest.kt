@@ -23,7 +23,6 @@ class PanelSettingsTest {
             assertEquals(if (params.customBlur) params.blurScale else 0.2f, copy.effectiveOpticalParams(style).blurScale, 0.001f)
             assertTrue(copy.effectiveOpticalParams(style).overridesOuterTintSlider)
             assertEquals(copy, copy.withOuterTintLevel(1f))
-            assertFalse(copy.effectiveOpticalParams(LiquidGlassStyle.IOS26).overridesOuterTintSlider)
             val reset = copy.withOpticalPreset(style, GlassOpticalPreset.DEFAULT)
             assertFalse(reset.effectiveOpticalParams(style).overridesOuterTintSlider)
         }
@@ -46,6 +45,53 @@ class PanelSettingsTest {
             val unlocked = start.withCustomOpticalParams(style, both.resetBlur().linkedTint())
             assertEquals(1f, unlocked.withOuterTintLevel(1f).shadeOverlayOpacity, 0f)
         }
+    }
+
+    @Test fun diagnosticSummaryReportsEnabledFeaturesFpsRadiusAndOverrides() {
+        val clean = PanelSettings(
+            enabled = true,
+            liquidGlassMaterial = false,
+            lockscreenClockLiquidGlass = false,
+            glassBlurFps = 60,
+            glassCornerRadiusDp = 0,
+        )
+        assertEquals(
+            "moduleEnabled=true, features=none, blurFps=60Hz, radiusDp=0, overrides=none",
+            clean.diagnosticSummary(),
+        )
+        val configured = clean.copy(
+            liquidGlassMaterial = true,
+            recentsLiquidGlass = true,
+            glassBlurFps = 120,
+            glassCornerRadiusDp = 24,
+        ).withFeatureConfig(
+            LiquidGlassFeature.RECENTS,
+            clean.copy(shadeOverlayOpacity = 0.7f),
+        )
+        val summary = configured.diagnosticSummary()
+        assertTrue(summary.contains("features=volume,recents"))
+        assertTrue(summary.contains("blurFps=120Hz"))
+        assertTrue(summary.contains("radiusDp=24"))
+        assertTrue(summary.contains("overrides=recents"))
+    }
+
+    @Test fun recentsLiquidGlassDefaultsOffIsIndependentFromLauncherAndSurvivesBackup() {
+        val defaults = PanelSettings.fromValues(emptyMap<String, Any?>())
+        assertFalse(defaults.recentsLiquidGlass)
+        val launcherEdit = defaults.forFeature(LiquidGlassFeature.LAUNCHER).copy(shadeOverlayOpacity = 0.2f)
+        val recentsEdit = defaults.forFeature(LiquidGlassFeature.RECENTS).copy(shadeOverlayOpacity = 0.85f)
+        val combined = defaults
+            .copy(recentsLiquidGlass = true, launcherLiquidGlass = false)
+            .withFeatureConfig(LiquidGlassFeature.LAUNCHER, launcherEdit)
+            .withFeatureConfig(LiquidGlassFeature.RECENTS, recentsEdit)
+        assertTrue(combined.recentsLiquidGlass)
+        assertFalse(combined.launcherLiquidGlass)
+        assertEquals(0.2f, combined.forFeature(LiquidGlassFeature.LAUNCHER).shadeOverlayOpacity, 0.001f)
+        assertEquals(0.85f, combined.forFeature(LiquidGlassFeature.RECENTS).shadeOverlayOpacity, 0.001f)
+        val restored = PanelSettingsJson.decode(PanelSettingsJson.encode(combined)).getOrThrow()
+        assertTrue(restored.recentsLiquidGlass)
+        assertFalse(restored.launcherLiquidGlass)
+        assertEquals(0.85f, restored.forFeature(LiquidGlassFeature.RECENTS).shadeOverlayOpacity, 0.001f)
     }
 
     @Test fun lockscreenClockLiquidGlassDefaultsOffAndSurvivesBackup() {
@@ -137,34 +183,30 @@ class PanelSettingsTest {
         assertEquals(-0.3f, nativeDecoded.darkTone, 0.001f)
         assertEquals(0.2f, nativeDecoded.nativeSliderTone, 0.001f)
         assertEquals(-0.5f, nativeDecoded.nativeSliderDarkTone, 0.001f)
-        assertEquals(LiquidGlassStyle.IOS26, decoded.glassStyle)
+        assertEquals(LiquidGlassStyle.IOS27, decoded.glassStyle)
         assertEquals(LiquidGlassStyle.IOS27, PanelSettings.fromValues(mapOf("glass_style" to "unknown")).glassStyle)
     }
 
     @Test
     fun `materialStyle maps material and liquid glass style round trip`() {
         assertEquals(MaterialStyle.COLOR_OS_17, MaterialStyle.fromKey("coloros17"))
-        assertEquals(MaterialStyle.IOS_26, MaterialStyle.fromKey("ios26"))
+        assertEquals(MaterialStyle.IOS_27, MaterialStyle.fromKey("ios26"))
         assertEquals(MaterialStyle.IOS_27, MaterialStyle.fromKey("ios27"))
         assertEquals(MaterialStyle.IOS_27, MaterialStyle.fromKey("unknown"))
         assertEquals(MaterialStyle.IOS_27, MaterialStyle.fromKey(null))
+        assertEquals(LiquidGlassStyle.IOS27, LiquidGlassStyle.fromKey("ios26"))
 
         val base = PanelSettings()
         assertEquals(MaterialStyle.COLOR_OS_17, base.materialStyle())
 
-        val ios26 = base.withMaterialStyle(MaterialStyle.IOS_26)
-        assertTrue(ios26.liquidGlassMaterial)
-        assertEquals(LiquidGlassStyle.IOS26, ios26.glassStyle)
-        assertEquals(MaterialStyle.IOS_26, ios26.materialStyle())
-
-        val colorOs = ios26.withMaterialStyle(MaterialStyle.COLOR_OS_17)
-        assertFalse(colorOs.liquidGlassMaterial)
-        assertEquals(MaterialStyle.COLOR_OS_17, colorOs.materialStyle())
-
-        val ios27 = colorOs.withMaterialStyle(MaterialStyle.IOS_27)
+        val ios27 = base.withMaterialStyle(MaterialStyle.IOS_27)
         assertTrue(ios27.liquidGlassMaterial)
         assertEquals(LiquidGlassStyle.IOS27, ios27.glassStyle)
         assertEquals(MaterialStyle.IOS_27, ios27.materialStyle())
+
+        val colorOs = ios27.withMaterialStyle(MaterialStyle.COLOR_OS_17)
+        assertFalse(colorOs.liquidGlassMaterial)
+        assertEquals(MaterialStyle.COLOR_OS_17, colorOs.materialStyle())
     }
 
     @Test
@@ -219,7 +261,7 @@ class PanelSettingsTest {
             callIconColor = null,
             hideMultiAppVolume = true,
             liquidGlassMaterial = true,
-            glassStyle = LiquidGlassStyle.IOS26,
+            glassStyle = LiquidGlassStyle.IOS27,
             liquidGlassTint = false,
             liquidPanelTone = -0.5f,
             liquidSliderTone = 0.25f,
@@ -239,19 +281,7 @@ class PanelSettingsTest {
     }
 
     @Test
-    fun `optical presets preserve independent ios26 and ios27 custom parameters`() {
-        val custom26 = GlassOpticalParams(
-            blurScale = 1.6f,
-            refractionScale = 1.4f,
-            bevelScale = 0.85f,
-            dispersionScale = 1.2f,
-            saturationScale = 1.25f,
-            tintAlphaScale = 0.7f,
-            rimScale = 1.5f,
-            rimWidthScale = 1.3f,
-            depthOrBrightness = 1.2f,
-            glowOrContrast = 0.9f,
-        )
+    fun `optical presets preserve ios27 custom and saved parameters`() {
         val custom27 = GlassOpticalParams(
             blurScale = 0.75f,
             refractionScale = 1.25f,
@@ -267,24 +297,18 @@ class PanelSettingsTest {
             customTint = true,
         )
 
-        var s = PanelSettings()
-            .withCustomOpticalParams(LiquidGlassStyle.IOS26, custom26)
-            .withCustomOpticalParams(LiquidGlassStyle.IOS27, custom27)
+        var s = PanelSettings().withCustomOpticalParams(LiquidGlassStyle.IOS27, custom27)
 
-        assertEquals(GlassOpticalPreset.CUSTOM, s.opticalPreset(LiquidGlassStyle.IOS26))
         assertEquals(GlassOpticalPreset.CUSTOM, s.opticalPreset(LiquidGlassStyle.IOS27))
-        assertEquals(custom26.clamped(), s.effectiveOpticalParams(LiquidGlassStyle.IOS26))
         assertEquals(custom27.clamped(), s.effectiveOpticalParams(LiquidGlassStyle.IOS27))
 
-        // Saving a named preset for iOS 27 selects it without overwriting custom params or affecting iOS 26.
+        // Saving a named preset for iOS 27 selects it without overwriting custom params.
         val namedParams = custom27.copy(blurScale = 0.2f, dispersionScale = 0.8f)
         s = s.withSavedOpticalPreset(LiquidGlassStyle.IOS27, "通透|定制", namedParams, id = "p1")
         assertEquals("saved:p1", s.activeOpticalPresetKey(LiquidGlassStyle.IOS27))
         assertEquals(namedParams.clamped(), s.effectiveOpticalParams(LiquidGlassStyle.IOS27))
         assertEquals("通透|定制", s.activeOpticalPresetLabel(LiquidGlassStyle.IOS27, "默认", "自定义"))
         assertEquals(custom27.clamped(), s.savedCustomOpticalParams(LiquidGlassStyle.IOS27))
-        assertEquals(GlassOpticalPreset.CUSTOM, s.opticalPreset(LiquidGlassStyle.IOS26))
-        assertEquals(custom26.clamped(), s.effectiveOpticalParams(LiquidGlassStyle.IOS26))
 
         // Switching iOS 27 back to CUSTOM restores the saved custom parameters.
         s = s.withOpticalPreset(LiquidGlassStyle.IOS27, GlassOpticalPreset.CUSTOM)
@@ -295,7 +319,6 @@ class PanelSettingsTest {
         assertEquals(s, roundTripped)
         assertEquals(1, roundTripped.savedOpticalPresets(LiquidGlassStyle.IOS27).size)
         assertEquals("通透|定制", roundTripped.savedOpticalPresets(LiquidGlassStyle.IOS27).first().name)
-        assertEquals(custom26.clamped(), roundTripped.effectiveOpticalParams(LiquidGlassStyle.IOS26))
         assertEquals(custom27.clamped(), roundTripped.effectiveOpticalParams(LiquidGlassStyle.IOS27))
 
         // Deleting an active saved preset falls back to DEFAULT.

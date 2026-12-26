@@ -90,7 +90,7 @@ class SystemUiGlassActivity : ComponentActivity() {
     }
 }
 
-private enum class SystemUiGlassPopupTarget { MATERIAL, FPS }
+private enum class SystemUiGlassPopupTarget { FPS }
 
 @Composable
 private fun SystemUiGlassPage(dark: Boolean, onBack: () -> Unit) {
@@ -106,8 +106,6 @@ private fun SystemUiGlassPage(dark: Boolean, onBack: () -> Unit) {
     var settings by remember { mutableStateOf(PanelSettings.local(context)) }
     var popupTarget by remember { mutableStateOf<SystemUiGlassPopupTarget?>(null) }
     var popupMountedTarget by remember { mutableStateOf<SystemUiGlassPopupTarget?>(null) }
-    var materialAnchorRect by remember { mutableStateOf(Rect.Zero) }
-    var materialAnchorView by remember { mutableStateOf<View?>(null) }
     var fpsAnchorRect by remember { mutableStateOf(Rect.Zero) }
     var fpsAnchorView by remember { mutableStateOf<View?>(null) }
     var modalOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -144,18 +142,8 @@ private fun SystemUiGlassPage(dark: Boolean, onBack: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         SystemUiLiquidGlassSection(
                             settings = settings,
-                            hideMaterialValue = !native && popupMountedTarget == SystemUiGlassPopupTarget.MATERIAL,
                             hideFpsValue = !native && popupMountedTarget == SystemUiGlassPopupTarget.FPS,
                             onChange = ::saveSettings,
-                            onMaterialAnchorRect = { materialAnchorRect = it },
-                            onMaterialAnchorView = { materialAnchorView = it },
-                            onMaterialAnchorViewRelease = { if (materialAnchorView === it) materialAnchorView = null },
-                            onOpenMaterialMenu = {
-                                if (!native && materialAnchorRect != Rect.Zero) {
-                                    popupMountedTarget = SystemUiGlassPopupTarget.MATERIAL
-                                }
-                                popupTarget = SystemUiGlassPopupTarget.MATERIAL
-                            },
                             onFpsAnchorRect = { fpsAnchorRect = it },
                             onFpsAnchorView = { fpsAnchorView = it },
                             onFpsAnchorViewRelease = { if (fpsAnchorView === it) fpsAnchorView = null },
@@ -229,18 +217,6 @@ private fun SystemUiGlassPage(dark: Boolean, onBack: () -> Unit) {
                 Box(Modifier.fillMaxSize().onGloballyPositioned { modalOrigin = it.positionInWindow() }) {
                     if (native) {
                         NativeOptionPopupMenu(
-                            expanded = popupTarget == SystemUiGlassPopupTarget.MATERIAL,
-                            anchorView = materialAnchorView,
-                            options = LiquidGlassStyle.entries.map { it.title },
-                            selectedIndex = LiquidGlassStyle.entries.indexOf(settings.glassStyle),
-                            onSelect = { index ->
-                                LiquidGlassStyle.entries.getOrNull(index)?.let { style ->
-                                    saveSettings(settings.copy(glassStyle = style))
-                                }
-                            },
-                            onDismissRequest = { popupTarget = null },
-                        )
-                        NativeOptionPopupMenu(
                             expanded = popupTarget == SystemUiGlassPopupTarget.FPS,
                             anchorView = fpsAnchorView,
                             options = fpsLabels,
@@ -254,16 +230,6 @@ private fun SystemUiGlassPage(dark: Boolean, onBack: () -> Unit) {
                         )
                     } else if (pageBackdrop != null) {
                         val optical = LocalGlassOpticalState.current
-                        val materialActions = LiquidGlassStyle.entries.map { candidate ->
-                            GlassMenuAction(
-                                text = candidate.title,
-                                selected = candidate == settings.glassStyle,
-                                onClick = {
-                                    saveSettings(settings.copy(glassStyle = candidate))
-                                    popupTarget = null
-                                },
-                            )
-                        }
                         val fpsActions = GlassBlurFps.entries.mapIndexed { idx, candidate ->
                             GlassMenuAction(
                                 text = fpsLabels[idx],
@@ -276,21 +242,6 @@ private fun SystemUiGlassPage(dark: Boolean, onBack: () -> Unit) {
                         }
                         GlassBackdropProvider(pageBackdrop) {
                             GlassMenuMaterialScope(opticalParams = optical.menuOpticalParams(dark)) {
-                                GlassMorphMenu(
-                                    expanded = popupTarget == SystemUiGlassPopupTarget.MATERIAL && materialAnchorRect != Rect.Zero,
-                                    anchor = materialAnchorRect.translate(-modalOrigin),
-                                    actions = materialActions,
-                                    dark = dark,
-                                    onDismiss = { popupTarget = null },
-                                    onReturnComplete = {
-                                        if (popupTarget == null && popupMountedTarget == SystemUiGlassPopupTarget.MATERIAL) {
-                                            popupMountedTarget = null
-                                        }
-                                    },
-                                    highlightStyle = currentGlassHighlight(),
-                                    sourceSurface = { OptionPopupValue(settings.glassStyle.title, colors.secondaryLabel) },
-                                    sourceContent = { OptionPopupValue(settings.glassStyle.title, colors.secondaryLabel) },
-                                )
                                 GlassMorphMenu(
                                     expanded = popupTarget == SystemUiGlassPopupTarget.FPS && fpsAnchorRect != Rect.Zero,
                                     anchor = fpsAnchorRect.translate(-modalOrigin),

@@ -147,7 +147,6 @@ class NativeLiquidGlassTest {
         for (other in listOf(
             state.copy(params = GlassOpticalParams(customTint = true, tintAlphaScale = 0.62f)),
             state.copy(whiteVeil = false),
-            state.copy(style = LiquidGlassStyle.IOS26),
         )) {
             assertEquals(other.surfaceColor(false, 1f), other.surfaceColor(false, 0f))
         }
@@ -190,8 +189,6 @@ class NativeLiquidGlassTest {
             assertEquals(params.previewBlurDp, state.previewGroupStyle().blurRadius.value, 0.0001f)
             assertEquals(0f, params.extraButtonBlurDp(), 0f)
         }
-        val old = InAppGlassOpticalState(style = LiquidGlassStyle.IOS26, tintLevel = 1f)
-        assertEquals(4.5f, old.buttonStyle().blurRadius.value, 0.0001f)
     }
 
     @Test fun tabBarUsesNeutralThemeTintAndHonorsOverrides() {
@@ -207,8 +204,6 @@ class NativeLiquidGlassTest {
                 assertEquals(0f, state.copy(whiteVeil = false).tabBarSurfaceColor(night).alpha, 0f)
                 val manual = state.copy(params = GlassOpticalParams(customTint = true, tintAlphaScale = 0.62f))
                 assertEquals(0.62f, manual.tabBarSurfaceColor(night).alpha, 0.003f)
-                val old = state.copy(style = LiquidGlassStyle.IOS26)
-                assertEquals(old.surfaceColor(night), old.tabBarSurfaceColor(night))
             }
         }
     }
@@ -237,16 +232,7 @@ class NativeLiquidGlassTest {
         assertEquals(0.25f, LiquidGlassParams.releaseSnapIos27TintLevel(0.25f), 0.001f)
         assertEquals(0.73f, LiquidGlassParams.releaseSnapIos27TintLevel(0.73f), 0.001f)
 
-        // iOS 26 keeps 0% veil at opacityScale == 0 while iOS 27 uses its Clear tier baseline.
-        val ios26Clear = NativeLiquidGlass.systemUiGlassTint(
-            sampledTintArgb = 0,
-            scope = LiquidGlassScope.NOTIFICATION,
-            role = LiquidGlassSurfaceRole.PANEL,
-            opacityScale = 0f,
-            whiteVeilEnabled = true,
-            night = false,
-            style = LiquidGlassStyle.IOS26,
-        )
+        // iOS 27 uses its Clear tier baseline at opacityScale == 0.
         val ios27Clear = NativeLiquidGlass.systemUiGlassTint(
             sampledTintArgb = 0,
             scope = LiquidGlassScope.NOTIFICATION,
@@ -256,7 +242,6 @@ class NativeLiquidGlassTest {
             night = false,
             style = LiquidGlassStyle.IOS27,
         )
-        assertEquals(0f, ios26Clear[3], 0.001f)
         assertTrue(ios27Clear[3] > 0.10f)
     }
 
@@ -309,7 +294,7 @@ class NativeLiquidGlassTest {
         assertEquals(78f, LiquidGlassParams.launcherCornerRadius(1118f, 156f, density), 0.01f)
     }
 
-    @Test fun refractionParametersDifferBetweenIos26AndIos27() {
+    @Test fun ios27RefractionParametersMatchSpec() {
         val h27 = LiquidGlassParams.refractionHeightPx(
             width = 400f,
             height = 700f,
@@ -317,30 +302,10 @@ class NativeLiquidGlassTest {
             role = LiquidGlassSurfaceRole.PANEL,
             style = LiquidGlassStyle.IOS27,
         )
-        val h26 = LiquidGlassParams.refractionHeightPx(
-            width = 400f,
-            height = 700f,
-            density = 3f,
-            role = LiquidGlassSurfaceRole.PANEL,
-            style = LiquidGlassStyle.IOS26,
-        )
         assertEquals(60f, h27, 0.01f)
-        assertEquals(78f, h26, 0.01f)
-
-        val clampedNarrow = LiquidGlassParams.refractionHeightPx(
-            width = 100f,
-            height = 500f,
-            density = 3f,
-            role = LiquidGlassSurfaceRole.PANEL,
-            style = LiquidGlassStyle.IOS26,
-        )
-        assertEquals(30f, clampedNarrow, 0.01f)
-
         assertEquals(0f, LiquidGlassParams.refractionAmountPx(amount = 0f, density = 3f), 0.01f)
         val a27 = LiquidGlassParams.refractionAmountPx(1f, 3f, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS27)
-        val a26 = LiquidGlassParams.refractionAmountPx(1f, 3f, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS26)
         assertEquals(180f, a27, 0.01f)
-        assertEquals(-90f, a26, 0.01f)
     }
 
     @Test fun ios27SpecsMatchUpstreamAlertRegularPillAndProgressCharacteristics() {
@@ -384,19 +349,17 @@ class NativeLiquidGlassTest {
         }
     }
 
-    @Test fun tintTracksThemeRoleStyleAndToneRange() {
+    @Test fun tintTracksThemeRoleAndToneRange() {
         val lightNeutral27 = LiquidGlassParams.tintRgba(night = false, tone = 0f, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS27)
-        val lightNeutral26 = LiquidGlassParams.tintRgba(night = false, tone = 0f, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS26)
         val lightDarker27 = LiquidGlassParams.tintRgba(night = false, tone = -1f, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS27)
         val darkNeutral27 = LiquidGlassParams.tintRgba(night = true, tone = 0f, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS27)
         val darkLighter27 = LiquidGlassParams.tintRgba(night = true, tone = 1f, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS27)
         assertEquals(4, lightNeutral27.size)
-        assertTrue(lightNeutral27[3] > lightNeutral26[3])
         assertTrue(lightDarker27[0] < lightNeutral27[0])
         assertTrue(darkLighter27[0] > darkNeutral27[0])
 
         val lightProgress = LiquidGlassParams.tintRgba(night = false, tone = -1f, LiquidGlassSurfaceRole.SLIDER_PROGRESS, LiquidGlassStyle.IOS27)
-        val darkProgress = LiquidGlassParams.tintRgba(night = true, tone = 0f, LiquidGlassSurfaceRole.SLIDER_PROGRESS, LiquidGlassStyle.IOS26)
+        val darkProgress = LiquidGlassParams.tintRgba(night = true, tone = 0f, LiquidGlassSurfaceRole.SLIDER_PROGRESS, LiquidGlassStyle.IOS27)
         assertTrue(lightProgress[0] >= 0.95f && lightProgress[3] >= 0.75f)
         assertTrue(darkProgress[0] >= 0.95f && darkProgress[3] >= 0.75f)
     }
@@ -412,15 +375,11 @@ class NativeLiquidGlassTest {
             assertEquals(0f, clear27.contrast, 0.0001f)
             assertEquals(1f, clear27.brightness, 0.0001f)
 
-            val rgba26 = LiquidGlassParams.tintRgba(night = false, tone = 0.5f, role = role, style = LiquidGlassStyle.IOS26, tintEnabled = false)
-            assertEquals(0f, rgba26[3], 0.0001f)
             val rgba27 = LiquidGlassParams.tintRgba(night = true, tone = -0.5f, role = role, style = LiquidGlassStyle.IOS27, tintEnabled = false)
             assertEquals(0f, rgba27[3], 0.0001f)
         }
         val progress27 = LiquidGlassParams.ios27Spec(LiquidGlassSurfaceRole.SLIDER_PROGRESS, night = true, tintEnabled = false)
         assertTrue(progress27.tintAlpha >= 0.80f)
-        val progress26 = LiquidGlassParams.tintRgba(night = false, tone = 0f, LiquidGlassSurfaceRole.SLIDER_PROGRESS, LiquidGlassStyle.IOS26, tintEnabled = false)
-        assertTrue(progress26[3] >= 0.75f)
     }
 
     @Suppress("unused")
@@ -456,21 +415,7 @@ class NativeLiquidGlassTest {
         assertEquals(null, inactiveRenderer.clearedBlendParams)
     }
 
-    @Test fun bothShadersDeclareExpectedAgslUniforms() {
-        listOf(
-            "uniform shader content;",
-            "uniform float2 uSize;",
-            "uniform float uRadius;",
-            "uniform float uRefractionHeight;",
-            "uniform float uRefractionAmount;",
-            "uniform float uChromaticAberration;",
-            "uniform float4 uTint;",
-            "uniform float uHighlight;",
-            "uniform float uAmount;",
-        ).forEach { declaration ->
-            assertTrue("Missing iOS 26 AGSL uniform: $declaration", LiquidGlassIos26Shader.contains(declaration))
-        }
-
+    @Test fun ios27ShaderDeclaresExpectedAgslUniforms() {
         listOf(
             "uniform shader content;",
             "uniform float2 uSize;",
@@ -501,13 +446,8 @@ class NativeLiquidGlassTest {
         assertTrue(!LiquidGlassIos27Shader.contains("coverageGlass = alpha * (1.0 - cover) + cover;"))
     }
 
-    @Test fun ios26ChromaticAberrationStaysSubtleAcrossRoles() {
+    @Test fun chromaticAberrationScalesByRole() {
         LiquidGlassSurfaceRole.entries.forEach { role ->
-            val dispersion = LiquidGlassParams.profile(role, LiquidGlassStyle.IOS26).chromaticAberration
-            assertTrue(
-                "iOS 26 chromaticAberration for $role was $dispersion (expected 0.05..0.30)",
-                dispersion in 0.05f..0.30f,
-            )
             assertEquals(0f, LiquidGlassParams.chromaticAberration(role, 0f), 0.0001f)
         }
         assertEquals(0.25f, LiquidGlassParams.chromaticAberration(LiquidGlassSurfaceRole.PANEL, 0.25f), 0.0001f)
@@ -518,12 +458,6 @@ class NativeLiquidGlassTest {
     }
 
     @Test fun tintOpacityScaleAdjustsAlphaAcrossStylesAndNativeColor() {
-        val base26 = LiquidGlassParams.tintRgba(false, 0f, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS26, opacityScale = 1f)
-        val clear26 = LiquidGlassParams.tintRgba(false, 0f, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS26, opacityScale = 0f)
-        val double26 = LiquidGlassParams.tintRgba(false, 0f, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS26, opacityScale = 2f)
-        assertEquals(0f, clear26[3], 0.0001f)
-        assertEquals(base26[3] * 2f, double26[3], 0.0001f)
-
         val base27 = LiquidGlassParams.ios27Spec(LiquidGlassSurfaceRole.PANEL, night = true, opacityScale = 1f)
         val clear27 = LiquidGlassParams.ios27Spec(LiquidGlassSurfaceRole.PANEL, night = true, opacityScale = 0f)
         val half27 = LiquidGlassParams.ios27Spec(LiquidGlassSurfaceRole.PANEL, night = true, opacityScale = 0.5f)
@@ -635,7 +569,6 @@ class NativeLiquidGlassTest {
     @Test fun scopedGlassConfigOverridesPerFeatureAndRoundTripsJson() {
         val base = PanelSettings(
             shadeOverlayOpacity = 0.5f,
-            ios26Preset = GlassOpticalPreset.DEFAULT.key,
             ios27Preset = GlassOpticalPreset.DEFAULT.key,
         )
         assertEquals(false, base.hasFeatureOverride(LiquidGlassFeature.NOTIFICATION))
@@ -649,8 +582,8 @@ class NativeLiquidGlassTest {
         )
         val launcherEdit = base.forFeature(LiquidGlassFeature.LAUNCHER).copy(
             shadeOverlayOpacity = 0.2f,
-            ios26Preset = GlassOpticalPreset.CUSTOM.key,
-            ios26CustomParams = customParams,
+            ios27Preset = GlassOpticalPreset.CUSTOM.key,
+            ios27CustomParams = customParams,
             ios27SavedPresets = SavedGlassPreset.encodeList(listOf(SavedGlassPreset("id1", "PresetA", GlassOpticalParams.DEFAULT))),
         )
         val combined = base
@@ -664,7 +597,7 @@ class NativeLiquidGlassTest {
         assertEquals(0.8f, combined.forFeature(LiquidGlassFeature.NOTIFICATION).shadeOverlayOpacity, 0.001f)
         assertEquals(customParams, combined.forFeature(LiquidGlassFeature.NOTIFICATION).ios27CustomParams)
         assertEquals(0.2f, combined.forFeature(LiquidGlassFeature.LAUNCHER).shadeOverlayOpacity, 0.001f)
-        assertEquals(customParams, combined.forFeature(LiquidGlassFeature.LAUNCHER).ios26CustomParams)
+        assertEquals(customParams, combined.forFeature(LiquidGlassFeature.LAUNCHER).ios27CustomParams)
         assertEquals(0.5f, combined.forFeature(LiquidGlassFeature.CONTROL_CENTER).shadeOverlayOpacity, 0.001f)
         assertTrue(combined.ios27SavedPresets.contains("PresetA"))
 
@@ -673,6 +606,11 @@ class NativeLiquidGlassTest {
         assertEquals(combined.scopedGlassConfigs, decoded.scopedGlassConfigs)
         assertEquals(0.8f, decoded.forFeature(LiquidGlassFeature.NOTIFICATION).shadeOverlayOpacity, 0.001f)
         assertEquals(0.2f, decoded.forFeature(LiquidGlassFeature.LAUNCHER).shadeOverlayOpacity, 0.001f)
+
+        // Legacy 6-field entry migrates cleanly to iOS 27 settings.
+        val legacyMap = ScopedGlassConfig.decodeMap("notification\t0.7\tcustom\tblur=1.0\tcustom\t$customParams")
+        assertEquals(0.7f, legacyMap["notification"]!!.tintLevel, 0.001f)
+        assertEquals(customParams, legacyMap["notification"]!!.ios27CustomParams)
 
         val reset = decoded.withoutFeatureConfig(LiquidGlassFeature.NOTIFICATION)
         assertEquals(false, reset.hasFeatureOverride(LiquidGlassFeature.NOTIFICATION))

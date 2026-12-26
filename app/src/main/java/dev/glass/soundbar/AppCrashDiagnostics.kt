@@ -4,13 +4,20 @@ import android.content.Context
 import android.util.Log
 import java.io.PrintWriter
 import java.io.StringWriter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal object AppCrashDiagnostics {
-    const val revision = "games-auto-volume-owner-20261017"
+    val revision: String get() = "ColorGlass-${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})"
+    private val timeFormat = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US) }
     private val installed = AtomicBoolean(false)
     @Volatile private var lastStage = "app.start"
     @Volatile private var store: AppDiagnosticStore? = null
+
+    private fun now(): String =
+        timeFormat.get()?.format(Date(System.currentTimeMillis())) ?: System.currentTimeMillis().toString()
 
     fun install(context: Context) {
         if (!installed.compareAndSet(false, true)) return
@@ -21,7 +28,7 @@ internal object AppCrashDiagnostics {
             runCatching {
                 val stack = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
                 store?.fatal("$revision\nBuild: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
-                    "Time: ${System.currentTimeMillis()}\nThread: ${thread.name}\nLast stage: $lastStage\n" +
+                    "Time: ${now()}\nThread: ${thread.name}\nLast stage: $lastStage\n" +
                     "Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}; ${android.os.Build.DISPLAY}\n$stack")
             }
             if (previous != null) previous.uncaughtException(thread, error) else {
@@ -35,9 +42,9 @@ internal object AppCrashDiagnostics {
     fun record(stage: String, error: Throwable? = null) {
         lastStage = stage
         runCatching {
-            val entry = "${System.currentTimeMillis()} [$revision] $stage" +
+            val entry = "${now()} [$revision] $stage" +
                 (error?.let { "\n${it.stackTraceToString()}" } ?: "")
-            if (error == null) Log.i("SoundbarApp", entry) else Log.e("SoundbarApp", entry)
+            if (error == null) Log.i("ColorGlassApp", entry) else Log.e("ColorGlassApp", entry)
             store?.event(entry)
         }
     }

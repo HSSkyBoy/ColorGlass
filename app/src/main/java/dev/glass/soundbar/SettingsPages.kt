@@ -529,9 +529,9 @@ private fun MaterialSection(
 }
 
 private enum class SystemUiGlassSwitchRow {
-    VOLUME_PANEL, NOTIFICATION, HEADS_UP, FLUID_CLOUD, CONTROL_CENTER, LOCKSCREEN, LAUNCHER
+    VOLUME_PANEL, NOTIFICATION, HEADS_UP, FLUID_CLOUD, CONTROL_CENTER, LOCKSCREEN, LAUNCHER, RECENTS
 }
-private enum class SystemUiGlassParamRow { GLASS_STYLE, BLUR_FPS, LIQUID_GLASS, RADIUS }
+private enum class SystemUiGlassParamRow { BLUR_FPS, LIQUID_GLASS, RADIUS }
 private enum class ShadeBackdropRow { SHADE_TONE, SHADE_OPACITY, SHADE_BLUR }
 
 @Composable
@@ -545,13 +545,8 @@ internal fun glassBlurFpsLabel(mode: GlassBlurFps): String = when (mode) {
 @Composable
 internal fun SystemUiLiquidGlassSection(
     settings: PanelSettings,
-    hideMaterialValue: Boolean = false,
     hideFpsValue: Boolean = false,
     onChange: (PanelSettings) -> Unit,
-    onMaterialAnchorRect: (Rect) -> Unit = {},
-    onMaterialAnchorView: (View) -> Unit = {},
-    onMaterialAnchorViewRelease: (View) -> Unit = {},
-    onOpenMaterialMenu: () -> Unit = {},
     onFpsAnchorRect: (Rect) -> Unit = {},
     onFpsAnchorView: (View) -> Unit = {},
     onFpsAnchorViewRelease: (View) -> Unit = {},
@@ -606,6 +601,12 @@ internal fun SystemUiLiquidGlassSection(
                     onCheckedChange = { onChange(settings.copy(launcherLiquidGlass = it)) },
                     onClick = { onOpenFeature(LiquidGlassFeature.LAUNCHER) },
                 )
+                SystemUiGlassSwitchRow.RECENTS -> SettingSwitchDetailRow(
+                    title = stringResource(R.string.recents_liquid_glass_title),
+                    checked = settings.recentsLiquidGlass,
+                    onCheckedChange = { onChange(settings.copy(recentsLiquidGlass = it)) },
+                    onClick = { onOpenFeature(LiquidGlassFeature.RECENTS) },
+                )
             }
         }
     }
@@ -618,15 +619,6 @@ internal fun SystemUiLiquidGlassSection(
     Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
         SettingsListRows(SystemUiGlassParamRow.entries) { row ->
             when (row) {
-                SystemUiGlassParamRow.GLASS_STYLE -> OptionPopupRow(
-                    title = stringResource(R.string.row_material),
-                    valueText = settings.glassStyle.title,
-                    hideValue = hideMaterialValue,
-                    onAnchorRect = onMaterialAnchorRect,
-                    onAnchorView = onMaterialAnchorView,
-                    onAnchorViewRelease = onMaterialAnchorViewRelease,
-                    onClick = onOpenMaterialMenu,
-                )
                 SystemUiGlassParamRow.BLUR_FPS -> OptionPopupRow(
                     title = stringResource(R.string.row_glass_blur_fps),
                     valueText = glassBlurFpsLabel(currentFps),

@@ -221,8 +221,6 @@ class NativePanelSurfaceTest {
         surface.setPreset(baseline, amount = 0.5f, panel = true, liquidGlass = true, clearMix = clearMix, glassStyle = LiquidGlassStyle.IOS27)
         assertEquals(LiquidGlassParams.blurRadius(LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS27), panel.blurRadius)
         assertEquals(LiquidGlassParams.blurRadius(LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS27), panel.motionBlurRadius)
-        surface.setPreset(baseline, amount = 0.5f, panel = true, liquidGlass = true, clearMix = clearMix, glassStyle = LiquidGlassStyle.IOS26)
-        assertEquals(LiquidGlassParams.blurRadius(LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS26), panel.blurRadius)
         assertEquals(0, panel.blurColor)
         assertSame(clearMix, panel.platformMixConfig)
         assertNull(panel.motionBlurMixConfig)

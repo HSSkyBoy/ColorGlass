@@ -69,7 +69,7 @@ else:
     stamp = str(time.time_ns())
     (output / (stamp + "-screen.png")).write_bytes(adb("exec-out", "screencap", "-p"))
     for name, command, root in [
-        ("hook", "tail -n 200 /data/user/0/io.github.sultlus.colorglass/files/soundbar-debug.log", True),
+        ("hook", "tail -n 200 /data/user/0/io.github.sultlus.colorglass/files/colorglass-debug.log", True),
         ("sysui", "dumpsys activity service com.android.systemui/.SystemUIService", False),
         ("window", "dumpsys window windows", False),
         ("activity", "dumpsys activity activities", False),

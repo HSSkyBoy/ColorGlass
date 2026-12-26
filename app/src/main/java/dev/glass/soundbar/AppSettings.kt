@@ -32,7 +32,8 @@ enum class LiquidGlassConfigTarget(
     FLUID_CLOUD("fluid_cloud", LiquidGlassFeature.FLUID_CLOUD),
     CONTROL_CENTER("control_center", LiquidGlassFeature.CONTROL_CENTER),
     LOCKSCREEN("lockscreen", LiquidGlassFeature.LOCKSCREEN),
-    LAUNCHER("launcher", LiquidGlassFeature.LAUNCHER);
+    LAUNCHER("launcher", LiquidGlassFeature.LAUNCHER),
+    RECENTS("recents", LiquidGlassFeature.RECENTS);
 
     companion object {
         fun fromKey(key: String?): LiquidGlassConfigTarget =
@@ -69,8 +70,7 @@ internal object AppAppearance {
         }
     }
 
-    fun glassStyle(context: Context): LiquidGlassStyle =
-        if (material(context) == MaterialStyle.IOS_26) LiquidGlassStyle.IOS26 else LiquidGlassStyle.IOS27
+    fun glassStyle(context: Context): LiquidGlassStyle = LiquidGlassStyle.IOS27
 
     fun setMaterial(context: Context, style: MaterialStyle) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()

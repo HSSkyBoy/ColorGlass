@@ -540,7 +540,7 @@ internal object NativeClockLiquidGlass {
 
             if (uHighlight > 0.5) {
                 float insetDp = insetPx / max(uDensity, 1.0);
-                // Dual opposing diagonal specular glints matching LiquidGlassIos26/27Shader.
+                // Dual opposing diagonal specular glints matching LiquidGlassIos27Shader.
                 float diag = abs(dot(normal, normalize(float2(-0.68, -0.73))));
                 float spec = pow(max(diag, 0.0001), mix(1.9, 2.3, uStyle));
 

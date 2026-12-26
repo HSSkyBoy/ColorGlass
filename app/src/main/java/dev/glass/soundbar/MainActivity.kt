@@ -463,18 +463,8 @@ private fun ActivationPage(activity: MainActivity) {
                         )
                         1 -> SystemUiLiquidGlassSection(
                             settings = settings,
-                            hideMaterialValue = appearance.native == null && popupMountedTarget == MainPopupTarget.HOOK_MATERIAL,
                             hideFpsValue = appearance.native == null && popupMountedTarget == MainPopupTarget.HOOK_FPS,
                             onChange = ::saveSettings,
-                            onMaterialAnchorRect = { hookMaterialAnchorRect = it },
-                            onMaterialAnchorView = { hookMaterialAnchorView = it },
-                            onMaterialAnchorViewRelease = { if (hookMaterialAnchorView === it) hookMaterialAnchorView = null },
-                            onOpenMaterialMenu = {
-                                if (appearance.native == null && hookMaterialAnchorRect != Rect.Zero) {
-                                    popupMountedTarget = MainPopupTarget.HOOK_MATERIAL
-                                }
-                                popupTarget = MainPopupTarget.HOOK_MATERIAL
-                            },
                             onFpsAnchorRect = { hookFpsAnchorRect = it },
                             onFpsAnchorView = { hookFpsAnchorView = it },
                             onFpsAnchorViewRelease = { if (hookFpsAnchorView === it) hookFpsAnchorView = null },
@@ -516,11 +506,11 @@ private fun ActivationPage(activity: MainActivity) {
                                     LiquidGlassActivity.createIntent(activity, LiquidGlassConfigTarget.APP),
                                 )
                             },
-                            onExportConfig = { exportConfigLauncher.launch("soundbar-config.json") },
+                            onExportConfig = { exportConfigLauncher.launch("colorglass-config.json") },
                             onImportConfig = { importConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                             onRequestResetAll = { resetConfirmVisible = true },
                             onOpenLogLevel = { logInspectorVisible = true },
-                            onExportLog = { saveLogLauncher.launch("soundbar-debug.log") },
+                            onExportLog = { saveLogLauncher.launch("colorglass-debug.log") },
                             onRequestClearLog = { clearLogConfirmVisible = true },
                         )
                     }
@@ -607,10 +597,7 @@ internal fun SettingsPageTheme(dark: Boolean, content: @Composable () -> Unit) {
         onDispose { AppAppearance.removeGlassListener(listener) }
     }
     val appearance = LocalSettingsAppearance.current
-    val activeStyle = when (appearance.material) {
-        MaterialStyle.IOS_26 -> LiquidGlassStyle.IOS26
-        else -> LiquidGlassStyle.IOS27
-    }
+    val activeStyle = LiquidGlassStyle.IOS27
     val opticalState = remember(settingsRevision, activeStyle) {
         val s = AppAppearance.glassSettings(context)
         InAppGlassOpticalState(

@@ -14,25 +14,6 @@ internal enum class LiquidGlassSurfaceRole {
     BUTTON,
 }
 
-internal data class LiquidGlassProfile(
-    val blurRadius: Int,
-    val refractionHeightDp: Float,
-    val refractionHeightRatio: Float,
-    val refractionAmountDp: Float,
-    val depthEffect: Float,
-    val chromaticAberration: Float,
-    val saturationLight: Float,
-    val saturationDark: Float,
-    val rimWidthDp: Float,
-    val rimLight: Float,
-    val rimDark: Float,
-    val rimExponent: Float,
-    val hairlineLight: Float,
-    val hairlineDark: Float,
-    val bevelLight: Float,
-    val bevelDark: Float,
-)
-
 internal data class Ios27GlassSpec(
     val blurRadius: Int,
     val tintR: Float,
@@ -172,8 +153,8 @@ internal data class GlassOpticalParams(
     val tintAlphaScale: Float = 1f,
     val rimScale: Float = 1f,
     val rimWidthScale: Float = 1f,
-    val depthOrBrightness: Float = 1f, // iOS 26: depthEffect scale; iOS 27: brightness gain
-    val glowOrContrast: Float = 1f,    // iOS 26: bevel glow scale; iOS 27: contrast scale
+    val depthOrBrightness: Float = 1f, // iOS 27: brightness gain
+    val glowOrContrast: Float = 1f,    // iOS 27: contrast scale
     val customBlur: Boolean = false,
     val customTint: Boolean = false,
 ) {
@@ -188,8 +169,8 @@ internal data class GlassOpticalParams(
     fun adaptiveTintContrast(night: Boolean): Float =
         if (customTint) 0f else (if (night) 0.06f else 0.12f) * glowOrContrast
 
-    fun resolveBlur(style: LiquidGlassStyle, level: Float): GlassOpticalParams {
-        if (style != LiquidGlassStyle.IOS27 || customBlur) return this
+    fun resolveBlur(style: LiquidGlassStyle = LiquidGlassStyle.IOS27, level: Float): GlassOpticalParams {
+        if (customBlur) return this
         val linked = LiquidGlassParams.ios27BlurScale(level)
         return if (linked == blurScale) this else copy(blurScale = linked)
     }
@@ -338,89 +319,6 @@ internal object LiquidGlassParams {
         if (isCircularButton) return capsule
         val dp = if (radiusDp > 0) radiusDp.toFloat() else UNIFIED_SYSTEM_UI_RADIUS_DP
         return min(dp * safeDensity, capsule)
-    }
-
-    private val ios26Panel = LiquidGlassProfile(
-        blurRadius = 28,
-        refractionHeightDp = 26f,
-        refractionHeightRatio = 0.30f,
-        refractionAmountDp = -30f,
-        depthEffect = 0.28f,
-        chromaticAberration = 0.25f,
-        saturationLight = 1.28f,
-        saturationDark = 1.34f,
-        rimWidthDp = 0.95f,
-        rimLight = 0.34f,
-        rimDark = 0.24f,
-        rimExponent = 3.2f,
-        hairlineLight = 0f,
-        hairlineDark = 0f,
-        bevelLight = 0.04f,
-        bevelDark = 0.025f,
-    )
-
-    private val ios26SliderTrack = LiquidGlassProfile(
-        blurRadius = 24,
-        refractionHeightDp = 14f,
-        refractionHeightRatio = 0.34f,
-        refractionAmountDp = -18f,
-        depthEffect = 0.22f,
-        chromaticAberration = 0.22f,
-        saturationLight = 1.24f,
-        saturationDark = 1.30f,
-        rimWidthDp = 0.90f,
-        rimLight = 0.30f,
-        rimDark = 0.22f,
-        rimExponent = 3.0f,
-        hairlineLight = 0f,
-        hairlineDark = 0f,
-        bevelLight = 0.035f,
-        bevelDark = 0.02f,
-    )
-
-    private val ios26SliderProgress = LiquidGlassProfile(
-        blurRadius = 16,
-        refractionHeightDp = 10f,
-        refractionHeightRatio = 0.28f,
-        refractionAmountDp = -12f,
-        depthEffect = 0.15f,
-        chromaticAberration = 0.12f,
-        saturationLight = 1.12f,
-        saturationDark = 1.16f,
-        rimWidthDp = 0.85f,
-        rimLight = 0.28f,
-        rimDark = 0.20f,
-        rimExponent = 2.8f,
-        hairlineLight = 0.04f,
-        hairlineDark = 0.03f,
-        bevelLight = 0.03f,
-        bevelDark = 0.02f,
-    )
-
-    private val ios26Button = LiquidGlassProfile(
-        blurRadius = 20,
-        refractionHeightDp = 14f,
-        refractionHeightRatio = 0.36f,
-        refractionAmountDp = -19f,
-        depthEffect = 0.26f,
-        chromaticAberration = 0.25f,
-        saturationLight = 1.28f,
-        saturationDark = 1.34f,
-        rimWidthDp = 0.92f,
-        rimLight = 0.34f,
-        rimDark = 0.24f,
-        rimExponent = 3.2f,
-        hairlineLight = 0f,
-        hairlineDark = 0f,
-        bevelLight = 0.04f,
-        bevelDark = 0.025f,
-    )
-
-    fun profile(role: LiquidGlassSurfaceRole, style: LiquidGlassStyle): LiquidGlassProfile = when (role) {
-        LiquidGlassSurfaceRole.PANEL -> ios26Panel
-        LiquidGlassSurfaceRole.SLIDER_TRACK -> ios26SliderTrack
-        LiquidGlassSurfaceRole.SLIDER_PROGRESS -> ios26SliderProgress
-        LiquidGlassSurfaceRole.BUTTON -> ios26Button
     }
 
     const val IOS27_LEFT_EDGE_DOT = 0.08f
@@ -706,10 +604,8 @@ internal object LiquidGlassParams {
         return (amount * roleScale).coerceIn(0f, 1.5f)
     }
 
-    fun blurRadius(role: LiquidGlassSurfaceRole, style: LiquidGlassStyle): Int = when (style) {
-        LiquidGlassStyle.IOS26 -> profile(role, style).blurRadius
-        LiquidGlassStyle.IOS27 -> ios27Spec(role, night = false).blurRadius
-    }
+    fun blurRadius(role: LiquidGlassSurfaceRole, style: LiquidGlassStyle = LiquidGlassStyle.IOS27): Int =
+        ios27Spec(role, night = false).blurRadius
 
     /** Eight angular rim stops from top (0) to right side (PI/2), matching GlassRenderer.menuRimTurns. */
     fun menuRimTurns(width: Float, height: Float, radius: Float): FloatArray {
@@ -736,15 +632,9 @@ internal object LiquidGlassParams {
         role: LiquidGlassSurfaceRole = LiquidGlassSurfaceRole.PANEL,
         style: LiquidGlassStyle = LiquidGlassStyle.IOS27,
     ): Float {
-        if (style == LiquidGlassStyle.IOS27) {
-            val scale = density.coerceAtLeast(1f)
-            val halfMinor = min(width, height).coerceAtLeast(1f) * 0.5f
-            return min(ios27Spec(role, night = false).bevelDp * scale, halfMinor * 0.5f).coerceAtLeast(1f)
-        }
-        val spec = profile(role, style)
         val scale = density.coerceAtLeast(1f)
-        val dim = min(width, height).coerceAtLeast(1f)
-        return min(spec.refractionHeightDp * scale, dim * spec.refractionHeightRatio).coerceAtLeast(1f)
+        val halfMinor = min(width, height).coerceAtLeast(1f) * 0.5f
+        return min(ios27Spec(role, night = false).bevelDp * scale, halfMinor * 0.5f).coerceAtLeast(1f)
     }
 
     fun refractionAmountPx(
@@ -752,10 +642,7 @@ internal object LiquidGlassParams {
         density: Float,
         role: LiquidGlassSurfaceRole = LiquidGlassSurfaceRole.PANEL,
         style: LiquidGlassStyle = LiquidGlassStyle.IOS27,
-    ): Float = when (style) {
-        LiquidGlassStyle.IOS26 -> profile(role, style).refractionAmountDp * density.coerceAtLeast(1f) * amount.coerceIn(0f, 1f)
-        LiquidGlassStyle.IOS27 -> ios27Spec(role, night = false).refractionDp * density.coerceAtLeast(1f) * amount.coerceIn(0f, 1f)
-    }
+    ): Float = ios27Spec(role, night = false).refractionDp * density.coerceAtLeast(1f) * amount.coerceIn(0f, 1f)
 
     fun tintRgba(
         night: Boolean,
@@ -769,222 +656,12 @@ internal object LiquidGlassParams {
         if ((!tintEnabled || scale <= 0.001f) && role != LiquidGlassSurfaceRole.SLIDER_PROGRESS) {
             return floatArrayOf(0f, 0f, 0f, 0f)
         }
-        if (style == LiquidGlassStyle.IOS27) {
-            val spec = ios27Spec(role, night, tone, tintEnabled, scale)
-            return floatArrayOf(spec.tintR, spec.tintG, spec.tintB, spec.tintAlpha)
-        }
-        val t = tone.coerceIn(-1f, 1f)
-        val rgba = when (role) {
-            LiquidGlassSurfaceRole.PANEL -> ios26PanelTintRgba(night, t)
-            LiquidGlassSurfaceRole.SLIDER_TRACK -> ios26SliderTrackTintRgba(night, t)
-            LiquidGlassSurfaceRole.SLIDER_PROGRESS -> ios26SliderProgressTintRgba(night)
-            LiquidGlassSurfaceRole.BUTTON -> ios26ButtonTintRgba(night, t)
-        }
-        if (role != LiquidGlassSurfaceRole.SLIDER_PROGRESS && abs(scale - 1f) > 0.001f) {
-            rgba[3] = (rgba[3] * scale).coerceIn(0f, 0.95f)
-        }
-        return rgba
-    }
-
-    private fun ios26PanelTintRgba(night: Boolean, t: Float): FloatArray = if (night) {
-        when {
-            t > 0f -> floatArrayOf(lerp(0.08f, 0.88f, t), lerp(0.09f, 0.90f, t), lerp(0.11f, 0.94f, t), 0.24f + 0.10f * t)
-            t < 0f -> floatArrayOf(lerp(0.08f, 0.02f, -t), lerp(0.09f, 0.02f, -t), lerp(0.11f, 0.03f, -t), 0.24f + 0.22f * (-t))
-            else -> floatArrayOf(0.08f, 0.09f, 0.11f, 0.24f)
-        }
-    } else {
-        val channel = if (t >= 0f) 1f else lerp(1f, 0.10f, -t)
-        val blue = if (t < 0f) lerp(1f, 0.14f, -t) else 1f
-        floatArrayOf(channel, channel, blue, 0.14f + abs(t) * 0.18f)
-    }
-
-    private fun ios26SliderTrackTintRgba(night: Boolean, t: Float): FloatArray = if (night) {
-        floatArrayOf(
-            lerp(0.10f, if (t > 0f) 0.48f else 0.03f, abs(t) * 0.5f),
-            lerp(0.11f, if (t > 0f) 0.50f else 0.03f, abs(t) * 0.5f),
-            lerp(0.14f, if (t > 0f) 0.54f else 0.05f, abs(t) * 0.5f),
-            0.30f + abs(t) * 0.10f,
-        )
-    } else {
-        val base = if (t >= 0f) lerp(0.84f, 0.96f, t * 0.5f) else lerp(0.84f, 0.28f, -t * 0.5f)
-        floatArrayOf(base, base + 0.01f, (base + 0.04f).coerceAtMost(1f), 0.22f + abs(t) * 0.10f)
-    }
-
-    private fun ios26SliderProgressTintRgba(night: Boolean): FloatArray =
-        if (night) floatArrayOf(0.96f, 0.97f, 1.0f, 0.76f)
-        else floatArrayOf(1.0f, 1.0f, 1.0f, 0.78f)
-
-    private fun ios26ButtonTintRgba(night: Boolean, t: Float): FloatArray = if (night) {
-        when {
-            t > 0f -> floatArrayOf(lerp(0.09f, 0.86f, t), lerp(0.10f, 0.88f, t), lerp(0.12f, 0.92f, t), 0.28f + 0.10f * t)
-            t < 0f -> floatArrayOf(lerp(0.09f, 0.03f, -t), lerp(0.10f, 0.03f, -t), lerp(0.12f, 0.04f, -t), 0.28f + 0.18f * (-t))
-            else -> floatArrayOf(0.09f, 0.10f, 0.12f, 0.28f)
-        }
-    } else {
-        val channel = if (t >= 0f) 1f else lerp(1f, 0.14f, -t)
-        val blue = if (t < 0f) lerp(1f, 0.18f, -t) else 1f
-        floatArrayOf(channel, channel, blue, 0.18f + abs(t) * 0.16f)
+        val spec = ios27Spec(role, night, tone, tintEnabled, scale)
+        return floatArrayOf(spec.tintR, spec.tintG, spec.tintB, spec.tintAlpha)
     }
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 }
-
-internal const val LiquidGlassIos26Shader = """
-    uniform shader content;
-    uniform float2 uSize;
-    uniform float uRadius;
-    uniform float uRefractionHeight;
-    uniform float uRefractionAmount;
-    uniform float uDepthEffect;
-    uniform float uChromaticAberration;
-    uniform float4 uTint;
-    uniform float uHighlight;
-    uniform float uAmount;
-    uniform float uDark;
-    uniform float uPixelScale;
-    uniform float uSaturation;
-    uniform float uRimWidth;
-    uniform float uRimStrength;
-    uniform float uRimExponent;
-    uniform float uHairline;
-    uniform float uBevelStrength;
-    uniform float4 uRimColor;
-
-    float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
-        float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
-        float outside = length(max(cornerCoord, 0.0));
-        float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);
-        return outside + inside - radius;
-    }
-
-    float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
-        float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
-        if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
-            return sign(coord) * normalize(max(cornerCoord, 0.001));
-        } else {
-            float gradX = step(cornerCoord.y, cornerCoord.x);
-            return sign(coord) * float2(gradX, 1.0 - gradX);
-        }
-    }
-
-    float circleMap(float x) {
-        float c = clamp(x, 0.0, 1.0);
-        return 1.0 - sqrt(max(0.0, 1.0 - c * c));
-    }
-
-    half4 sampleClamped(float2 p) {
-        float2 lo = float2(min(1.5, uSize.x * 0.25), min(1.5, uSize.y * 0.25));
-        float2 hi = max(uSize - lo, lo);
-        return content.eval(clamp(p, lo, hi));
-    }
-
-    half4 main(float2 coord) {
-        float2 halfSize = max(uSize * 0.5, float2(1.0));
-        float2 centered = coord - halfSize;
-        float radius = min(uRadius, min(halfSize.x, halfSize.y));
-        float sd = sdRoundedRect(centered, halfSize, radius);
-        if (sd > 1.0) {
-            return half4(0.0);
-        }
-        float shape = smoothstep(0.6, -1.0, sd);
-
-        half4 glass;
-        if (-sd >= uRefractionHeight) {
-            glass = sampleClamped(coord);
-        } else {
-            float clampedSd = min(sd, 0.0);
-            float d = circleMap(1.0 - (-clampedSd) / max(uRefractionHeight, 1.0)) * uRefractionAmount;
-            float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-            float2 cDir = length(centered) > 0.001 ? centered / length(centered) : float2(0.0);
-            float2 gVec = gradSdRoundedRect(centered, halfSize, gradRadius) + uDepthEffect * cDir;
-            float2 grad = length(gVec) > 0.001 ? gVec / length(gVec) : float2(0.0);
-
-            float2 refractedCoord = coord + d * grad;
-            if (uChromaticAberration <= 0.01) {
-                glass = sampleClamped(refractedCoord);
-            } else {
-                float dispersionIntensity = uChromaticAberration * ((centered.x * centered.y) / max(halfSize.x * halfSize.y, 1.0));
-                float2 dispersedCoord = d * grad * dispersionIntensity;
-
-                half4 color = half4(0.0);
-                half4 red = sampleClamped(refractedCoord + dispersedCoord);
-                color.r += red.r / 3.5;
-                color.a += red.a / 7.0;
-
-                half4 orange = sampleClamped(refractedCoord + dispersedCoord * (2.0 / 3.0));
-                color.r += orange.r / 3.5;
-                color.g += orange.g / 7.0;
-                color.a += orange.a / 7.0;
-
-                half4 yellow = sampleClamped(refractedCoord + dispersedCoord * (1.0 / 3.0));
-                color.r += yellow.r / 3.5;
-                color.g += yellow.g / 3.5;
-                color.a += yellow.a / 7.0;
-
-                half4 green = sampleClamped(refractedCoord);
-                color.g += green.g / 3.5;
-                color.a += green.a / 7.0;
-
-                half4 cyan = sampleClamped(refractedCoord - dispersedCoord * (1.0 / 3.0));
-                color.g += cyan.g / 3.5;
-                color.b += cyan.b / 3.0;
-                color.a += cyan.a / 7.0;
-
-                half4 blue = sampleClamped(refractedCoord - dispersedCoord * (2.0 / 3.0));
-                color.b += blue.b / 3.0;
-                color.a += blue.a / 7.0;
-
-                half4 purple = sampleClamped(refractedCoord - dispersedCoord);
-                color.r += purple.r / 7.0;
-                color.b += purple.b / 3.0;
-                color.a += purple.a / 7.0;
-
-                glass = color;
-            }
-        }
-
-        // Convert to straight RGB for vibrancy + optical tint, then re-premultiply cleanly.
-        float3 baseRgb = glass.a > 0.001 ? glass.rgb / glass.a : glass.rgb;
-        float luma = dot(baseRgb, float3(0.2126, 0.7152, 0.0722));
-        baseRgb = clamp(mix(float3(luma), baseRgb, uSaturation), 0.0, 1.0);
-        float tintCover = clamp(uTint.a * uAmount, 0.0, 1.0);
-        baseRgb = mix(baseRgb, uTint.rgb, tintCover);
-
-        if (uHighlight > 0.5) {
-            float px = max(uPixelScale, 1.0);
-            float rimWidth = max(uRimWidth, 0.5) * px;
-            float rimMask = smoothstep(-rimWidth * 1.15, -0.25 * px, sd) * smoothstep(0.45, -0.25 * px, sd);
-            float2 dir = length(centered) > 0.001 ? centered / length(centered) : float2(0.0);
-            float diag = abs(dot(dir, float2(-0.7071, -0.7071)));
-            float specular = pow(diag, max(uRimExponent, 0.5));
-            float tintLuma = dot(uTint.rgb, float3(0.2126, 0.7152, 0.0722));
-            float3 baseRimColor = mix(float3(1.0), float3(0.93, 0.96, 1.0), uDark);
-            float3 rimColor = mix(baseRimColor, mix(baseRimColor, uTint.rgb, 0.55), tintCover);
-            rimColor = mix(rimColor, uRimColor.rgb, clamp(uRimColor.a, 0.0, 1.0));
-            float rimAtten = mix(1.0, mix(0.45, 1.0, tintLuma), tintCover * (1.0 - clamp(uRimColor.a, 0.0, 1.0)));
-            float rimIntensity = (uHairline + uRimStrength * (0.12 + 0.88 * specular)) * rimMask * uAmount * rimAtten;
-            baseRgb = clamp(baseRgb + max(rimColor - baseRgb * 0.62, float3(0.0)) * rimIntensity, 0.0, 1.0);
-
-            float bevel = smoothstep(-uRefractionHeight * 0.38, -1.0, sd) * (1.0 - smoothstep(-1.5 * px, 0.0, sd));
-            float bevelGlow = uBevelStrength * (0.20 + 0.80 * specular) * bevel * uAmount * rimAtten;
-            baseRgb = clamp(baseRgb + max(rimColor - baseRgb * 0.62, float3(0.0)) * bevelGlow, 0.0, 1.0);
-
-            if (uRimColor.a > 0.01) {
-                float insetPx = max(-sd, 0.0);
-                float2 qAbs = abs(centered) - max(halfSize - radius, float2(0.0));
-                float2 nDir = max(qAbs, float2(0.0));
-                float nLen = length(nDir);
-                float ny = nLen > 0.001 ? (nDir.y / nLen) : (qAbs.y >= qAbs.x ? 1.0 : 0.0);
-                float tbMask = ny * ny;
-                float inward = pow(1.0 - clamp(insetPx / (22.0 * px), 0.0, 1.0), 2.3) * tbMask;
-                baseRgb = clamp(baseRgb + uRimColor.rgb * (inward * 0.24 * uAmount * clamp(uRimColor.a, 0.0, 1.0)), 0.0, 1.0);
-            }
-        }
-
-        float outAlpha = clamp(glass.a * shape, 0.0, 1.0);
-        return half4(baseRgb * outAlpha, outAlpha);
-    }
-"""
 
 internal const val LiquidGlassIos27Shader = """
     uniform shader content;

@@ -179,6 +179,7 @@
     <string name="liquid_glass_follow_global">跟随全局</string>
     <string name="liquid_glass_reset_to_global">恢复跟随全局</string>
     <string name="launcher_liquid_glass_title">桌面液态玻璃</string>
+    <string name="recents_liquid_glass_title">后台管理</string>
     <string name="scope_launcher">桌面</string>
     <string name="cd_back">返回</string>
 
@@ -187,7 +188,6 @@
     <string name="liquid_glass_custom_section_presets">预设</string>
     <string name="liquid_glass_custom_section_params">光学参数</string>
     <string name="liquid_glass_custom_style_ios27">iOS 27</string>
-    <string name="liquid_glass_custom_style_ios26">iOS 26</string>
     <string name="liquid_glass_preset_default">默认</string>
     <string name="liquid_glass_preset_clear">清透</string>
     <string name="liquid_glass_preset_frosted">磨砂</string>
@@ -204,8 +204,6 @@
     <string name="liquid_glass_param_rim_width">描边宽度</string>
     <string name="liquid_glass_param_brightness">亮度增益</string>
     <string name="liquid_glass_param_contrast">对比度</string>
-    <string name="liquid_glass_param_depth">深度折射</string>
-    <string name="liquid_glass_param_bevel_glow">斜面柔光</string>
     <string name="liquid_glass_param_corner_radius">圆角大小</string>
     <string name="liquid_glass_custom_reset">重置当前风格自定义参数</string>
     <string name="liquid_glass_playground_pick_image">选择背景图</string>

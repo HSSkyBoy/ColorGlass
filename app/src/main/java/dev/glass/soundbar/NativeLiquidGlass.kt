@@ -81,59 +81,34 @@ internal object NativeLiquidGlass {
     }
 
     private val shaderLock = Any()
-    @Volatile private var sharedShader26: RuntimeShader? = null
     @Volatile private var sharedShader27: RuntimeShader? = null
-    @Volatile private var failed26: Boolean = false
     @Volatile private var failed27: Boolean = false
 
-    private fun obtainSharedShader(style: LiquidGlassStyle): RuntimeShader? = when (style) {
-        LiquidGlassStyle.IOS26 -> {
-            if (failed26) null
-            else sharedShader26 ?: synchronized(shaderLock) {
-                if (failed26) null
-                else sharedShader26 ?: runCatching { RuntimeShader(LiquidGlassIos26Shader) }
-                    .onFailure {
-                        failed26 = true
-                        ModuleDebugLog.e("GlassSoundbar", "iOS 26 shader compile failed", it)
-                    }.getOrNull()?.also { sharedShader26 = it }
-            }
-        }
-        LiquidGlassStyle.IOS27 -> {
+    private fun obtainSharedShader(style: LiquidGlassStyle): RuntimeShader? =
+        if (failed27) null
+        else sharedShader27 ?: synchronized(shaderLock) {
             if (failed27) null
-            else sharedShader27 ?: synchronized(shaderLock) {
-                if (failed27) null
-                else sharedShader27 ?: runCatching { RuntimeShader(LiquidGlassIos27Shader) }
-                    .onFailure {
-                        failed27 = true
-                        ModuleDebugLog.e("GlassSoundbar", "iOS 27 shader compile failed", it)
-                    }.getOrNull()?.also { sharedShader27 = it }
-            }
+            else sharedShader27 ?: runCatching { RuntimeShader(LiquidGlassIos27Shader) }
+                .onFailure {
+                    failed27 = true
+                    ModuleDebugLog.e("GlassSoundbar", "iOS 27 shader compile failed", it)
+                }.getOrNull()?.also { sharedShader27 = it }
         }
-    }
 
     private fun markSharedShaderFailed(style: LiquidGlassStyle) {
         synchronized(shaderLock) {
-            when (style) {
-                LiquidGlassStyle.IOS26 -> {
-                    failed26 = true
-                    sharedShader26 = null
-                }
-                LiquidGlassStyle.IOS27 -> {
-                    failed27 = true
-                    sharedShader27 = null
-                }
-            }
+            failed27 = true
+            sharedShader27 = null
         }
     }
 
     fun prewarmShaders() {
         obtainSharedShader(LiquidGlassStyle.IOS27)
-        obtainSharedShader(LiquidGlassStyle.IOS26)
     }
 
     /**
      * Builds a hardware backdrop [RenderEffect] combining optional Gaussian blur with the
-     * active iOS 26 / iOS 27 AGSL Liquid Glass shader for views backed by
+     * active iOS 27 AGSL Liquid Glass shader for views backed by
      * `OplusViewBackgroundRenderEffect.setBackgroundRenderEffect`.
      */
     fun createBackdropGlassEffect(
@@ -173,28 +148,16 @@ internal object NativeLiquidGlass {
             opticalParams = opticalParams,
         )
         return runCatching {
-            when (style) {
-                LiquidGlassStyle.IOS26 -> bindIos26Shader(
-                    shader = shader,
-                    w = width,
-                    h = height,
-                    radius = radius,
-                    density = density,
-                    night = night,
-                    amount = clampedProgress,
-                    target = target,
-                )
-                LiquidGlassStyle.IOS27 -> bindIos27Shader(
-                    shader = shader,
-                    w = width,
-                    h = height,
-                    radius = radius,
-                    density = density,
-                    night = night,
-                    amount = clampedProgress,
-                    target = target,
-                )
-            }
+            bindIos27Shader(
+                shader = shader,
+                w = width,
+                h = height,
+                radius = radius,
+                density = density,
+                night = night,
+                amount = clampedProgress,
+                target = target,
+            )
             val blurDp = (10f * opticalParams.blurMultiplier).coerceIn(0f, 36f)
             val blurPx = blurDp * density * clampedProgress
             val glassShaderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
@@ -682,32 +645,18 @@ internal object NativeLiquidGlass {
                 opticalParams = target.opticalParams,
             )
             if (renderer.lastState != state) {
-                when (target.style) {
-                    LiquidGlassStyle.IOS26 -> bindIos26Shader(
-                        shader = shader,
-                        w = w,
-                        h = h,
-                        radius = radius,
-                        density = density,
-                        night = night,
-                        amount = amount,
-                        target = target,
-                        sampledTintArgb = sampledTintArgb,
-                        rimColorArgb = rimColorArgb,
-                    )
-                    LiquidGlassStyle.IOS27 -> bindIos27Shader(
-                        shader = shader,
-                        w = w,
-                        h = h,
-                        radius = radius,
-                        density = density,
-                        night = night,
-                        amount = amount,
-                        target = target,
-                        sampledTintArgb = sampledTintArgb,
-                        rimColorArgb = rimColorArgb,
-                    )
-                }
+                bindIos27Shader(
+                    shader = shader,
+                    w = w,
+                    h = h,
+                    radius = radius,
+                    density = density,
+                    night = night,
+                    amount = amount,
+                    target = target,
+                    sampledTintArgb = sampledTintArgb,
+                    rimColorArgb = rimColorArgb,
+                )
                 node.setRenderEffect(renderer.glassEffect(shader, state))
                 renderer.lastState = state
             }
@@ -717,67 +666,6 @@ internal object NativeLiquidGlass {
             renderer.markFailed(target.style)
             ModuleDebugLog.e("GlassSoundbar", "LiquidGlass shader draw failed role=${target.role} style=${target.style}; falling back", error)
         }.getOrDefault(false)
-    }
-
-    private fun bindIos26Shader(
-        shader: RuntimeShader,
-        w: Float,
-        h: Float,
-        radius: Float,
-        density: Float,
-        night: Boolean,
-        amount: Float,
-        target: SurfaceTarget,
-        sampledTintArgb: Int = 0,
-        rimColorArgb: Int = 0,
-    ) {
-        val spec = LiquidGlassParams.profile(target.role, LiquidGlassStyle.IOS26)
-        val p = target.opticalParams
-        val volumeTintOverride = target.scope == LiquidGlassScope.VOLUME &&
-            (target.tintEnabled || target.role == LiquidGlassSurfaceRole.SLIDER_PROGRESS)
-        val tint = if (target.scope != LiquidGlassScope.VOLUME) {
-            systemUiGlassTint(
-                sampledTintArgb, target.scope, target.role, target.opacityScale, target.tintEnabled, night,
-                opticalParams = p,
-            )
-        } else if (volumeTintOverride) {
-            LiquidGlassParams.tintRgba(night, target.tone, target.role, LiquidGlassStyle.IOS26, true, target.opacityScale)
-        } else {
-            LiquidGlassParams.tintRgba(night, 0f, target.role, LiquidGlassStyle.IOS26, true, target.opacityScale)
-        }
-        val tintAlpha = if (target.scope == LiquidGlassScope.VOLUME && !volumeTintOverride) {
-            p.resolvedTintAlpha(tint[3])
-        } else {
-            tint[3].coerceIn(0f, 0.98f)
-        }
-        shader.setFloatUniform("uSize", w, h)
-        shader.setFloatUniform("uRadius", radius.coerceAtLeast(0f))
-        shader.setFloatUniform(
-            "uRefractionHeight",
-            LiquidGlassParams.refractionHeightPx(w, h, density, target.role, LiquidGlassStyle.IOS26) * p.bevelScale,
-        )
-        shader.setFloatUniform(
-            "uRefractionAmount",
-            LiquidGlassParams.refractionAmountPx(amount, density, target.role, LiquidGlassStyle.IOS26) * p.refractionScale,
-        )
-        shader.setFloatUniform("uDepthEffect", (spec.depthEffect * p.depthOrBrightness).coerceIn(0f, 1.5f))
-        shader.setFloatUniform(
-            "uChromaticAberration",
-            LiquidGlassParams.effectiveDispersion(target.role, target.dispersion, p.dispersionScale) * amount,
-        )
-        shader.setFloatUniform("uTint", tint[0], tint[1], tint[2], tintAlpha)
-        shader.setFloatUniform("uHighlight", if (target.highlightEnabled) 1f else 0f)
-        shader.setFloatUniform("uAmount", amount)
-        shader.setFloatUniform("uDark", if (night) 1f else 0f)
-        shader.setFloatUniform("uPixelScale", density)
-        shader.setFloatUniform("uSaturation", (if (night) spec.saturationDark else spec.saturationLight) * p.saturationScale)
-        val widthBoost = if (rimColorArgb != 0) 1.8f else 1f
-        shader.setFloatUniform("uRimWidth", spec.rimWidthDp * widthBoost * p.rimWidthScale)
-        shader.setFloatUniform("uRimStrength", (if (night) spec.rimDark else spec.rimLight) * p.rimScale)
-        shader.setFloatUniform("uRimExponent", spec.rimExponent)
-        shader.setFloatUniform("uHairline", (if (night) spec.hairlineDark else spec.hairlineLight) * p.rimScale)
-        shader.setFloatUniform("uBevelStrength", (if (night) spec.bevelDark else spec.bevelLight) * p.glowOrContrast)
-        bindRimColorUniform(shader, rimColorArgb)
     }
 
     private fun bindIos27Shader(
@@ -1068,7 +956,7 @@ internal object NativeLiquidGlass {
         opacityScale: Float,
         whiteVeilEnabled: Boolean = false,
         night: Boolean = true,
-        style: LiquidGlassStyle = LiquidGlassStyle.IOS26,
+        style: LiquidGlassStyle = LiquidGlassStyle.IOS27,
         opticalParams: GlassOpticalParams = GlassOpticalParams.DEFAULT,
     ): FloatArray {
         // Because the glass directly refracts the already-blurred & tinted ScrimView backdrop,

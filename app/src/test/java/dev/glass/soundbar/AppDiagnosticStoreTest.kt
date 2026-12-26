@@ -36,4 +36,33 @@ class AppDiagnosticStoreTest {
         assertTrue(text.contains("new cause"))
         assertFalse(text.contains("old cause"))
     }
+
+    @Test fun sizeBytesAndClearCoverBothEventsAndCrashFiles() {
+        val store = AppDiagnosticStore(folder.newFolder("clear-diagnostics"))
+        assertEquals(0L, store.sizeBytes())
+        store.event("event line")
+        store.fatal("crash line")
+        assertTrue(store.sizeBytes() > 0L)
+        store.clear()
+        assertEquals(0L, store.sizeBytes())
+        val output = ByteArrayOutputStream()
+        store.export(output)
+        val text = output.toString("UTF-8")
+        assertFalse(text.contains("event line"))
+        assertFalse(text.contains("crash line"))
+    }
+
+    @Test fun formatEntryProducesReadableTimestampSingleSpaceAndStackTrace() {
+        val line = ModuleDebugLog.formatEntry(
+            timestampMs = 0L,
+            moduleTag = "[v3.0.1(90) proc=systemui pid=1234]",
+            priority = 6, // android.util.Log.ERROR
+            tag = "ColorGlass",
+            message = "boom",
+            error = IllegalStateException("root cause"),
+        )
+        assertTrue(line.contains("[v3.0.1(90) proc=systemui pid=1234] ERROR ColorGlass: boom"))
+        assertFalse(line.contains("ColorGlass:  boom"))
+        assertTrue(line.contains("IllegalStateException: root cause"))
+    }
 }

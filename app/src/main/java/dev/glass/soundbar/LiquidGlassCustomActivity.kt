@@ -10,7 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import dev.liquidglass.ios27.LocalIos27ListTypography
 
 /**
- * Secondary host Activity for per-style (iOS 26 / iOS 27) Liquid Glass presets
+ * Secondary host Activity for iOS 27 Liquid Glass presets
  * and full optical parameter customization.
  */
 class LiquidGlassCustomActivity : ComponentActivity() {

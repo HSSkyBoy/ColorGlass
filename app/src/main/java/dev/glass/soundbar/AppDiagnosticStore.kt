@@ -5,8 +5,8 @@ import java.io.OutputStream
 
 /** App-only durable evidence; independent of the hook provider and its asynchronous worker. */
 internal class AppDiagnosticStore(private val directory: File) {
-    private val events get() = File(directory, "soundbar-app-diagnostics.log")
-    private val crash get() = File(directory, "soundbar-app-crash.log")
+    private val events get() = File(directory, "colorglass-app-diagnostics.log")
+    private val crash get() = File(directory, "colorglass-app-crash.log")
 
     @Synchronized fun event(text: String) {
         directory.mkdirs()
@@ -17,6 +17,14 @@ internal class AppDiagnosticStore(private val directory: File) {
     @Synchronized fun fatal(report: String) {
         directory.mkdirs()
         crash.writeText(report.take(256 * 1024), Charsets.UTF_8)
+    }
+
+    @Synchronized fun sizeBytes(): Long =
+        (if (events.isFile) events.length() else 0L) + (if (crash.isFile) crash.length() else 0L)
+
+    @Synchronized fun clear() {
+        if (events.isFile) events.delete()
+        if (crash.isFile) crash.delete()
     }
 
     @Synchronized fun export(output: OutputStream) {

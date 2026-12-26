@@ -210,11 +210,7 @@ internal fun LiquidGlassPage(
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
                         Spacer(Modifier.height(22.dp))
-                        val styleLabel = if (settings.glassStyle == LiquidGlassStyle.IOS27) {
-                            stringResource(R.string.liquid_glass_custom_style_ios27)
-                        } else {
-                            stringResource(R.string.liquid_glass_custom_style_ios26)
-                        }
+                        val styleLabel = stringResource(R.string.liquid_glass_custom_style_ios27)
                         val presetLabel = settings.activeOpticalPresetLabel(
                             style = settings.glassStyle,
                             defaultLabel = stringResource(R.string.liquid_glass_preset_default),

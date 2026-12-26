@@ -179,6 +179,7 @@
     <string name="liquid_glass_follow_global">Follow Global</string>
     <string name="liquid_glass_reset_to_global">Reset to Global</string>
     <string name="launcher_liquid_glass_title">Launcher Liquid Glass</string>
+    <string name="recents_liquid_glass_title">Recents</string>
     <string name="scope_launcher">Launcher</string>
     <string name="cd_back">Back</string>
 
@@ -187,7 +188,6 @@
     <string name="liquid_glass_custom_section_presets">Presets</string>
     <string name="liquid_glass_custom_section_params">Optical Parameters</string>
     <string name="liquid_glass_custom_style_ios27">iOS 27</string>
-    <string name="liquid_glass_custom_style_ios26">iOS 26</string>
     <string name="liquid_glass_preset_default">Default</string>
     <string name="liquid_glass_preset_clear">Clear</string>
     <string name="liquid_glass_preset_frosted">Frosted</string>
@@ -204,8 +204,6 @@
     <string name="liquid_glass_param_rim_width">Rim Width</string>
     <string name="liquid_glass_param_brightness">Brightness Gain</string>
     <string name="liquid_glass_param_contrast">Contrast</string>
-    <string name="liquid_glass_param_depth">Depth Effect</string>
-    <string name="liquid_glass_param_bevel_glow">Bevel Glow</string>
     <string name="liquid_glass_param_corner_radius">Corner radius</string>
     <string name="liquid_glass_custom_reset">Reset Custom Parameters for Style</string>
     <string name="liquid_glass_playground_pick_image">Pick an image</string>

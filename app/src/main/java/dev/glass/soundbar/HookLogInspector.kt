@@ -36,7 +36,6 @@ import dev.liquidglass.backdrop.Backdrop
 import dev.liquidglass.backdrop.backdrops.rememberLayerBackdrop
 import dev.liquidglass.GlassBackdropProvider
 import dev.liquidglass.GlassButton
-import dev.liquidglass.GlassStandard
 import dev.liquidglass.catalog.components.LiquidButtonStyle
 import dev.liquidglass.rendering.rememberTransformAwareBackdrop
 import dev.liquidglass.ios27.Ios27ListRow
@@ -147,12 +146,7 @@ internal fun SettingsInspector(
             } else {
                 val buttonBackdrop = rememberTransformAwareBackdrop(sheetBackdrop)
                 val optical = LocalGlassOpticalState.current
-                val baseStyle = if (LocalSettingsAppearance.current.material.toGlassStandard() == GlassStandard.Ios26) {
-                    LiquidButtonStyle.Default.copy(preserveBackdropColors = true)
-                } else {
-                    LiquidButtonStyle.Default
-                }
-                val buttonStyle = optical.buttonStyle(baseStyle)
+                val buttonStyle = optical.buttonStyle(LiquidButtonStyle.Default)
                 GlassButton(
                     onClick = onDismiss,
                     backdrop = buttonBackdrop,

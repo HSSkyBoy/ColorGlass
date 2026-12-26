@@ -71,7 +71,8 @@ enum class LiquidGlassFeature(val key: String) {
     FLUID_CLOUD("fluid_cloud"),
     CONTROL_CENTER("control_center"),
     LOCKSCREEN("lockscreen"),
-    LAUNCHER("launcher");
+    LAUNCHER("launcher"),
+    RECENTS("recents");
 
     companion object {
         fun fromKey(key: String?): LiquidGlassFeature =
@@ -155,6 +156,7 @@ private fun LiquidGlassFeaturePage(feature: LiquidGlassFeature, dark: Boolean, o
         LiquidGlassFeature.CONTROL_CENTER -> R.string.control_center_liquid_glass_title
         LiquidGlassFeature.LOCKSCREEN -> R.string.lockscreen_liquid_glass_title
         LiquidGlassFeature.LAUNCHER -> R.string.launcher_liquid_glass_title
+        LiquidGlassFeature.RECENTS -> R.string.recents_liquid_glass_title
     }
     val title = stringResource(titleRes)
     val backLabel = stringResource(R.string.cd_back)
@@ -305,6 +307,21 @@ private fun LiquidGlassFeaturePage(feature: LiquidGlassFeature, dark: Boolean, o
                                         title = stringResource(R.string.launcher_liquid_glass_title),
                                         checked = settings.launcherLiquidGlass,
                                     ) { saveSettings(settings.copy(launcherLiquidGlass = it)) }
+                                }
+                                Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
+                                    Ios27ListRow(
+                                        title = stringResource(R.string.liquid_glass_page_title),
+                                        detail = featureLiquidGlassDetail(settings, feature),
+                                        onClick = openFeatureGlass,
+                                    )
+                                }
+                            }
+                            LiquidGlassFeature.RECENTS -> {
+                                Ios27ListSection {
+                                    SettingSwitchRow(
+                                        title = stringResource(R.string.recents_liquid_glass_title),
+                                        checked = settings.recentsLiquidGlass,
+                                    ) { saveSettings(settings.copy(recentsLiquidGlass = it)) }
                                 }
                                 Ios27ListSection(title = stringResource(R.string.section_liquid_glass_params)) {
                                     Ios27ListRow(

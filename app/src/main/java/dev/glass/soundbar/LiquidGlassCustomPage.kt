@@ -121,7 +121,7 @@ internal fun LiquidGlassCustomPage(
     val rotationAnimation = remember { Animatable(0f) }
 
     var settings by remember(target) { mutableStateOf(AppAppearance.readLiquidGlassTarget(context, target)) }
-    var selectedStyle by remember(target) { mutableStateOf(settings.glassStyle) }
+    val selectedStyle = LiquidGlassStyle.IOS27
     var activePresetKey by remember(selectedStyle, settings) {
         mutableStateOf(settings.activeOpticalPresetKey(selectedStyle))
     }
@@ -223,126 +223,68 @@ internal fun LiquidGlassCustomPage(
                             blur(blurPx)
                         }
 
-                        when (selectedStyle) {
-                            LiquidGlassStyle.IOS27 -> {
-                                val spec = LiquidGlassParams.ios27Spec(
-                                    role = LiquidGlassSurfaceRole.PANEL,
-                                    night = dark,
-                                    tone = 0f,
-                                    tintEnabled = settings.shadeGlassWhiteVeil,
-                                    opacityScale = opacityScale,
-                                )
-                                val tier = LiquidGlassParams.ios27TintProfile(
-                                    settings.shadeOverlayOpacity,
-                                    dark,
+                        val spec = LiquidGlassParams.ios27Spec(
+                            role = LiquidGlassSurfaceRole.PANEL,
+                            night = dark,
+                            tone = 0f,
+                            tintEnabled = settings.shadeGlassWhiteVeil,
+                            opacityScale = opacityScale,
+                        )
+                        val tier = LiquidGlassParams.ios27TintProfile(
+                            settings.shadeOverlayOpacity,
+                            dark,
+                            LiquidGlassSurfaceRole.PANEL,
+                        )
+                        val turns = LiquidGlassParams.menuRimTurns(w, h, radiusPx)
+                        val shine = spec.menuRimShine * activeParams.rimScale
+                        val veilAlpha = if (settings.shadeGlassWhiteVeil) {
+                            activeParams.resolvedTintAlpha(tier.veilAlpha)
+                        } else {
+                            0f
+                        }
+                        val contrast = if (settings.shadeGlassWhiteVeil) activeParams.adaptiveTintContrast(dark) else 0f
+
+                        runtimeShaderEffect(
+                            key = "SoundbarPlaygroundIos27",
+                            shaderString = LiquidGlassIos27Shader,
+                            uniformShaderName = "content",
+                        ) {
+                            setFloatUniform("uSize", w, h)
+                            setFloatUniform("uRadius", radiusPx.coerceAtLeast(0f))
+                            setFloatUniform("uDensity", d)
+                            setFloatUniform("uRefractionPx", spec.refractionDp * d * activeParams.refractionScale)
+                            setFloatUniform("uBevelPx", spec.bevelDp * d * activeParams.bevelScale)
+                            setFloatUniform("uSaturation", spec.saturation * tier.saturationScale * activeParams.saturationScale)
+                            setFloatUniform("uBrightness", (spec.brightness * activeParams.depthOrBrightness).coerceIn(0.6f, 1.5f))
+                            setFloatUniform("uColorContrast", activeParams.glowOrContrast.coerceIn(0f, 2f))
+                            setFloatUniform("uTint", tier.veilR, tier.veilG, tier.veilB, veilAlpha)
+                            setFloatUniform("uContrast", contrast)
+                            setFloatUniform("uBlackVeilAlpha", 0f)
+                            setFloatUniform("uRim", spec.rim * activeParams.rimScale, spec.rimWidthDp * activeParams.rimWidthScale, spec.rimTail, spec.rimFocus)
+                            setFloatUniform("uRimAdded", spec.rimAdded * activeParams.rimScale)
+                            setFloatUniform("uHairline", spec.hairline * activeParams.rimScale, spec.hairlineSide * activeParams.rimScale)
+                            setFloatUniform(
+                                "uMenuRim",
+                                spec.menuRimSide * activeParams.rimScale,
+                                spec.menuRimCorner * activeParams.rimScale,
+                                spec.menuRimFlat * activeParams.rimScale,
+                                spec.menuRimShine * activeParams.rimScale,
+                            )
+                            setFloatUniform("uShineTurns0", turns[0], turns[1], turns[2], turns[3])
+                            setFloatUniform("uShineTurns1", turns[4], turns[5], turns[6], turns[7])
+                            setFloatUniform("uShineLit0", shine, shine * 0.68f, shine * 0.48f, shine * 0.38f)
+                            setFloatUniform("uShineLit1", shine * 0.17f, shine * 0.07f, shine * 0.03f, 0f)
+                            setFloatUniform("uHighlight", 1f)
+                            setFloatUniform("uAmount", 1f)
+                            setFloatUniform(
+                                "uDispersion",
+                                LiquidGlassParams.effectiveDispersion(
                                     LiquidGlassSurfaceRole.PANEL,
-                                )
-                                val turns = LiquidGlassParams.menuRimTurns(w, h, radiusPx)
-                                val shine = spec.menuRimShine * activeParams.rimScale
-                                val veilAlpha = if (settings.shadeGlassWhiteVeil) {
-                                    activeParams.resolvedTintAlpha(tier.veilAlpha)
-                                } else {
-                                    0f
-                                }
-                                val contrast = if (settings.shadeGlassWhiteVeil) activeParams.adaptiveTintContrast(dark) else 0f
-
-                                runtimeShaderEffect(
-                                    key = "SoundbarPlaygroundIos27",
-                                    shaderString = LiquidGlassIos27Shader,
-                                    uniformShaderName = "content",
-                                ) {
-                                    setFloatUniform("uSize", w, h)
-                                    setFloatUniform("uRadius", radiusPx.coerceAtLeast(0f))
-                                    setFloatUniform("uDensity", d)
-                                    setFloatUniform("uRefractionPx", spec.refractionDp * d * activeParams.refractionScale)
-                                    setFloatUniform("uBevelPx", spec.bevelDp * d * activeParams.bevelScale)
-                                    setFloatUniform("uSaturation", spec.saturation * tier.saturationScale * activeParams.saturationScale)
-                                    setFloatUniform("uBrightness", (spec.brightness * activeParams.depthOrBrightness).coerceIn(0.6f, 1.5f))
-                                    setFloatUniform("uColorContrast", activeParams.glowOrContrast.coerceIn(0f, 2f))
-                                    setFloatUniform("uTint", tier.veilR, tier.veilG, tier.veilB, veilAlpha)
-                                    setFloatUniform("uContrast", contrast)
-                                    setFloatUniform("uBlackVeilAlpha", 0f)
-                                    setFloatUniform("uRim", spec.rim * activeParams.rimScale, spec.rimWidthDp * activeParams.rimWidthScale, spec.rimTail, spec.rimFocus)
-                                    setFloatUniform("uRimAdded", spec.rimAdded * activeParams.rimScale)
-                                    setFloatUniform("uHairline", spec.hairline * activeParams.rimScale, spec.hairlineSide * activeParams.rimScale)
-                                    setFloatUniform(
-                                        "uMenuRim",
-                                        spec.menuRimSide * activeParams.rimScale,
-                                        spec.menuRimCorner * activeParams.rimScale,
-                                        spec.menuRimFlat * activeParams.rimScale,
-                                        spec.menuRimShine * activeParams.rimScale,
-                                    )
-                                    setFloatUniform("uShineTurns0", turns[0], turns[1], turns[2], turns[3])
-                                    setFloatUniform("uShineTurns1", turns[4], turns[5], turns[6], turns[7])
-                                    setFloatUniform("uShineLit0", shine, shine * 0.68f, shine * 0.48f, shine * 0.38f)
-                                    setFloatUniform("uShineLit1", shine * 0.17f, shine * 0.07f, shine * 0.03f, 0f)
-                                    setFloatUniform("uHighlight", 1f)
-                                    setFloatUniform("uAmount", 1f)
-                                    setFloatUniform(
-                                        "uDispersion",
-                                        LiquidGlassParams.effectiveDispersion(
-                                            LiquidGlassSurfaceRole.PANEL,
-                                            settings.dispersion,
-                                            activeParams.dispersionScale,
-                                        ),
-                                    )
-                                    setFloatUniform("uRimColor", 1f, 1f, 1f, 0f)
-                                }
-                            }
-
-                            LiquidGlassStyle.IOS26 -> {
-                                val spec = LiquidGlassParams.profile(LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS26)
-                                val tint = NativeLiquidGlass.systemUiGlassTint(
-                                    0, LiquidGlassScope.NOTIFICATION, LiquidGlassSurfaceRole.PANEL,
-                                    opacityScale, settings.shadeGlassWhiteVeil, dark, opticalParams = activeParams,
-                                )
-                                runtimeShaderEffect(
-                                    key = "SoundbarPlaygroundIos26",
-                                    shaderString = LiquidGlassIos26Shader,
-                                    uniformShaderName = "content",
-                                ) {
-                                    setFloatUniform("uSize", w, h)
-                                    setFloatUniform("uRadius", radiusPx.coerceAtLeast(0f))
-                                    setFloatUniform(
-                                        "uRefractionHeight",
-                                        LiquidGlassParams.refractionHeightPx(w, h, d, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS26) * activeParams.bevelScale,
-                                    )
-                                    setFloatUniform(
-                                        "uRefractionAmount",
-                                        LiquidGlassParams.refractionAmountPx(1f, d, LiquidGlassSurfaceRole.PANEL, LiquidGlassStyle.IOS26) * activeParams.refractionScale,
-                                    )
-                                    setFloatUniform("uDepthEffect", (spec.depthEffect * activeParams.depthOrBrightness).coerceIn(0f, 1.5f))
-                                    setFloatUniform(
-                                        "uChromaticAberration",
-                                        LiquidGlassParams.effectiveDispersion(
-                                            LiquidGlassSurfaceRole.PANEL,
-                                            settings.dispersion,
-                                            activeParams.dispersionScale,
-                                        ),
-                                    )
-                                    setFloatUniform(
-                                        "uTint",
-                                        tint[0],
-                                        tint[1],
-                                        tint[2],
-                                        tint[3],
-                                    )
-                                    setFloatUniform("uHighlight", 1f)
-                                    setFloatUniform("uAmount", 1f)
-                                    setFloatUniform("uDark", if (dark) 1f else 0f)
-                                    setFloatUniform("uPixelScale", d)
-                                    setFloatUniform(
-                                        "uSaturation",
-                                        (if (dark) spec.saturationDark else spec.saturationLight) * activeParams.saturationScale,
-                                    )
-                                    setFloatUniform("uRimWidth", spec.rimWidthDp * activeParams.rimWidthScale)
-                                    setFloatUniform("uRimStrength", (if (dark) spec.rimDark else spec.rimLight) * activeParams.rimScale)
-                                    setFloatUniform("uRimExponent", spec.rimExponent)
-                                    setFloatUniform("uHairline", (if (dark) spec.hairlineDark else spec.hairlineLight) * activeParams.rimScale)
-                                    setFloatUniform("uBevelStrength", (if (dark) spec.bevelDark else spec.bevelLight) * activeParams.glowOrContrast)
-                                    setFloatUniform("uRimColor", 1f, 1f, 1f, 0f)
-                                }
-                            }
+                                    settings.dispersion,
+                                    activeParams.dispersionScale,
+                                ),
+                            )
+                            setFloatUniform("uRimColor", 1f, 1f, 1f, 0f)
                         }
                     },
                     highlight = { Highlight.Plain },
@@ -385,7 +327,7 @@ internal fun LiquidGlassCustomPage(
                 .align(Alignment.TopCenter),
         )
 
-        // 3. Top bar: Back button + iOS 27 / iOS 26 style switcher
+        // 3. Top bar: Back button
         Box(
             Modifier
                 .statusBarsPadding()
@@ -411,36 +353,18 @@ internal fun LiquidGlassCustomPage(
                     modifier = Modifier.size(28.dp),
                 )
             }
-
-            PlaygroundStyleSwitcher(
-                selected = selectedStyle,
-                backdrop = backdrop,
-                onSelect = { style ->
-                    if (style != selectedStyle) {
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        selectedStyle = style
-                    }
-                },
-                modifier = Modifier.align(Alignment.Center),
-            )
         }
 
         // 4. Floating inspector panel matching HookLogInspector (SettingsInspector / GlassBottomSheet)
         Ios27AndroidDesignBehavior(systemDensity) {
             val sheetShape = RoundedRectangle(36.dp)
             val sheetModifier = if (glass && !native) {
-                val panelTier = if (selectedStyle == LiquidGlassStyle.IOS27) {
-                    LiquidGlassParams.ios27TintProfile(settings.shadeOverlayOpacity, dark, LiquidGlassSurfaceRole.PANEL)
-                } else {
-                    null
-                }
+                val panelTier = LiquidGlassParams.ios27TintProfile(settings.shadeOverlayOpacity, dark, LiquidGlassSurfaceRole.PANEL)
                 val sheetBlurDp = (20f * activeParams.blurMultiplier).coerceIn(0f, 36f)
                 val sheetTintAlpha = if (activeParams.customTint) {
                     activeParams.tintAlphaScale.coerceIn(0.08f, 0.95f)
-                } else if (panelTier != null) {
-                    (panelTier.veilAlpha + 0.34f).coerceIn(0.18f, 0.88f)
                 } else {
-                    if (dark) 0.66f else 0.72f
+                    (panelTier.veilAlpha + 0.34f).coerceIn(0.18f, 0.88f)
                 }
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -711,59 +635,6 @@ internal fun LiquidGlassCustomPage(
     }
 }
 
-@Composable
-private fun PlaygroundStyleSwitcher(
-    selected: LiquidGlassStyle,
-    backdrop: LayerBackdrop,
-    onSelect: (LiquidGlassStyle) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val options = listOf(
-        LiquidGlassStyle.IOS27 to stringResource(R.string.liquid_glass_custom_style_ios27),
-        LiquidGlassStyle.IOS26 to stringResource(R.string.liquid_glass_custom_style_ios26),
-    )
-
-    Row(
-        modifier = modifier
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { RoundedRectangle(22.dp) },
-                effects = {
-                    vibrancy()
-                    blur(8.dp.toPx())
-                },
-                highlight = { Highlight.Plain },
-                onDrawSurface = { drawRect(Color.Black.copy(alpha = 0.22f)) },
-            )
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        options.forEach { (style, label) ->
-            val isSelected = style == selected
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (isSelected) Color.White.copy(alpha = 0.92f) else Color.Transparent)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onSelect(style) }
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    text = label,
-                    style = TextStyle(
-                        color = if (isSelected) Color(0xFF111111) else Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                )
-            }
-        }
-    }
-}
-
 private data class OpticalSliderDef(
     val labelRes: Int,
     val min: Float,
@@ -781,13 +652,7 @@ private fun opticalSliderDefs(
     dark: Boolean,
 ): List<OpticalSliderDef> {
     val linkedBlur = GlassOpticalParams.DEFAULT.resolveBlur(style, tintLevel).blurMultiplier
-    val linkedTintAlpha = if (style == LiquidGlassStyle.IOS27) {
-        LiquidGlassParams.ios27TintProfile(tintLevel, dark, LiquidGlassSurfaceRole.PANEL).veilAlpha
-    } else {
-        NativeLiquidGlass.systemUiGlassTint(
-            0, LiquidGlassScope.NOTIFICATION, LiquidGlassSurfaceRole.PANEL, tintLevel * 2f, true, dark,
-        )[3]
-    }
+    val linkedTintAlpha = LiquidGlassParams.ios27TintProfile(tintLevel, dark, LiquidGlassSurfaceRole.PANEL).veilAlpha
     return listOf(
     OpticalSliderDef(
         labelRes = R.string.liquid_glass_param_blur,
@@ -857,43 +722,21 @@ private fun opticalSliderDefs(
         getter = { it.rimWidthScale },
         setter = { p, v -> p.copy(rimWidthScale = v) },
     ),
-    if (style == LiquidGlassStyle.IOS27) {
-        OpticalSliderDef(
-            labelRes = R.string.liquid_glass_param_brightness,
-            min = 0.80f,
-            max = 1.25f,
-            defaultValue = 1f,
-            getter = { it.depthOrBrightness },
-            setter = { p, v -> p.copy(depthOrBrightness = v) },
-        )
-    } else {
-        OpticalSliderDef(
-            labelRes = R.string.liquid_glass_param_depth,
-            min = 0f,
-            max = 2f,
-            defaultValue = 1f,
-            getter = { it.depthOrBrightness },
-            setter = { p, v -> p.copy(depthOrBrightness = v) },
-        )
-    },
-    if (style == LiquidGlassStyle.IOS27) {
-        OpticalSliderDef(
-            labelRes = R.string.liquid_glass_param_contrast,
-            min = 0f,
-            max = 2f,
-            defaultValue = 1f,
-            getter = { it.glowOrContrast },
-            setter = { p, v -> p.copy(glowOrContrast = v) },
-        )
-    } else {
-        OpticalSliderDef(
-            labelRes = R.string.liquid_glass_param_bevel_glow,
-            min = 0f,
-            max = 2f,
-            defaultValue = 1f,
-            getter = { it.glowOrContrast },
-            setter = { p, v -> p.copy(glowOrContrast = v) },
-        )
-    },
+    OpticalSliderDef(
+        labelRes = R.string.liquid_glass_param_brightness,
+        min = 0.80f,
+        max = 1.25f,
+        defaultValue = 1f,
+        getter = { it.depthOrBrightness },
+        setter = { p, v -> p.copy(depthOrBrightness = v) },
+    ),
+    OpticalSliderDef(
+        labelRes = R.string.liquid_glass_param_contrast,
+        min = 0f,
+        max = 2f,
+        defaultValue = 1f,
+        getter = { it.glowOrContrast },
+        setter = { p, v -> p.copy(glowOrContrast = v) },
+    ),
 )
 }

@@ -21,11 +21,10 @@ internal object PanelSettingsJson {
         "native_panel_opacity", "native_slider_opacity",
         "liquid_panel_opacity", "liquid_slider_opacity",
         "notification_liquid_glass", "heads_up_liquid_glass", "fluid_cloud_liquid_glass", "fluid_cloud_top_gradient",
-        "control_center_liquid_glass", "lockscreen_liquid_glass", "lockscreen_clock_liquid_glass", "launcher_liquid_glass",
+        "control_center_liquid_glass", "lockscreen_liquid_glass", "lockscreen_clock_liquid_glass", "launcher_liquid_glass", "recents_liquid_glass",
         "shade_overlay_tone", "shade_overlay_opacity", "shade_blur_scale", "shade_glass_white_veil",
         "shade_backdrop_opacity", "glass_corner_radius_dp", "glass_blur_fps",
-        "ios26_preset", "ios26_custom_params", "ios27_preset", "ios27_custom_params",
-        "ios26_saved_presets", "ios27_saved_presets", "scoped_glass_configs",
+        "ios27_preset", "ios27_custom_params", "ios27_saved_presets", "scoped_glass_configs",
     )
 
     private val intKeys = setOf(
@@ -88,6 +87,7 @@ internal object PanelSettingsJson {
             "lockscreen_liquid_glass" to settings.lockscreenLiquidGlass,
             "lockscreen_clock_liquid_glass" to settings.lockscreenClockLiquidGlass,
             "launcher_liquid_glass" to settings.launcherLiquidGlass,
+            "recents_liquid_glass" to settings.recentsLiquidGlass,
             "shade_overlay_tone" to settings.shadeOverlayTone,
             "shade_overlay_opacity" to settings.shadeOverlayOpacity,
             "shade_blur_scale" to settings.shadeBlurScale,
@@ -95,11 +95,8 @@ internal object PanelSettingsJson {
             "shade_backdrop_opacity" to settings.shadeBackdropOpacity,
             "glass_corner_radius_dp" to settings.glassCornerRadiusDp,
             "glass_blur_fps" to settings.glassBlurFps,
-            "ios26_preset" to settings.ios26Preset,
-            "ios26_custom_params" to settings.ios26CustomParams,
             "ios27_preset" to settings.ios27Preset,
             "ios27_custom_params" to settings.ios27CustomParams,
-            "ios26_saved_presets" to settings.ios26SavedPresets,
             "ios27_saved_presets" to settings.ios27SavedPresets,
             "scoped_glass_configs" to settings.scopedGlassConfigs,
         )

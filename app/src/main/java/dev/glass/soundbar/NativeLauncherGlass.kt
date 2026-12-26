@@ -248,6 +248,34 @@ internal object NativeLauncherGlass {
         return cache[name]?.get(target)
     }
 
+    private val recentsClearClasses = setOf(
+        "OplusClearAllPanelView",
+        "OplusCleanStorageView",
+        "OverviewActionsView",
+    )
+    private val recentsClearIds = setOf(
+        "btn_clear",
+        "oplus_clear_all_panel",
+        "clear_and_clean_panel",
+        "clean_storage_button",
+        "overview_actions_view",
+    )
+
+    private fun isRecentsClearHost(view: View?): Boolean {
+        var cur = view
+        var depth = 0
+        while (cur != null && depth < 6) {
+            if (cur.javaClass.simpleName in recentsClearClasses) return true
+            if (cur.id != View.NO_ID) {
+                val entryName = runCatching { cur.resources.getResourceEntryName(cur.id) }.getOrNull()
+                if (entryName != null && entryName in recentsClearIds) return true
+            }
+            cur = cur.parent as? View
+            depth++
+        }
+        return false
+    }
+
     fun drawLayerBlur(drawable: Drawable, canvas: Canvas): Boolean {
         if (NativeLiquidGlass.isDrawing() || !canvas.isHardwareAccelerated) return false
         val bounds = drawable.bounds
@@ -255,7 +283,13 @@ internal object NativeLauncherGlass {
         val host = resolveHostView(drawable) ?: return false
         val context = host.context ?: resolveWeakContext(drawable) ?: return false
         val settings = PanelSettings.read(context)
-        if (!settings.enabled || !settings.launcherLiquidGlass) {
+        val feature = if (isRecentsClearHost(host)) LiquidGlassFeature.RECENTS else LiquidGlassFeature.LAUNCHER
+        val featureEnabled = if (feature == LiquidGlassFeature.RECENTS) {
+            settings.recentsLiquidGlass
+        } else {
+            settings.launcherLiquidGlass
+        }
+        if (!settings.enabled || !featureEnabled) {
             detachIfTracked(drawable)
             return false
         }
@@ -274,12 +308,13 @@ internal object NativeLauncherGlass {
             lastWallpaper = frame
         }
 
-        attachOrUpdate(host, drawable, settings, bounds.width(), bounds.height())
+        attachOrUpdate(host, drawable, settings, bounds.width(), bounds.height(), feature)
         syncLayerBlurRadius(
             blurDrawable = blurDrawable,
             entry = entry,
             settings = settings,
             density = host.resources.displayMetrics.density.coerceAtLeast(1f),
+            feature = feature,
         )
 
         // Keep the position listener on the real canvas. Only the registration pixel is
@@ -308,7 +343,13 @@ internal object NativeLauncherGlass {
             ?: return false
         val context = host.context ?: resolveWeakContext(drawable) ?: return false
         val settings = PanelSettings.read(context)
-        if (!settings.enabled || !settings.launcherLiquidGlass) {
+        val feature = if (isRecentsClearHost(host)) LiquidGlassFeature.RECENTS else LiquidGlassFeature.LAUNCHER
+        val featureEnabled = if (feature == LiquidGlassFeature.RECENTS) {
+            settings.recentsLiquidGlass
+        } else {
+            settings.launcherLiquidGlass
+        }
+        if (!settings.enabled || !featureEnabled) {
             detachIfTracked(drawable)
             return false
         }
@@ -329,12 +370,13 @@ internal object NativeLauncherGlass {
             }
         }
         entry.ready()
-        attachOrUpdate(host, drawable, settings, bounds.width(), bounds.height())
+        attachOrUpdate(host, drawable, settings, bounds.width(), bounds.height(), feature)
         syncRenderEffectBlur(
             drawable = drawable,
             entry = entry,
             settings = settings,
             density = host.resources.displayMetrics.density.coerceAtLeast(1f),
+            feature = feature,
         )
         return NativeLiquidGlass.draw(drawable, canvas) { targetCanvas ->
             if (blurNode != null) {
@@ -388,6 +430,7 @@ internal object NativeLauncherGlass {
         settings: PanelSettings,
         width: Int,
         height: Int,
+        feature: LiquidGlassFeature,
     ) {
         val entry = entries.getValue(drawable)
         val density = host.resources.displayMetrics.density.coerceAtLeast(1f)
@@ -411,7 +454,7 @@ internal object NativeLauncherGlass {
         ) {
             return
         }
-        val eff = settings.forFeature(LiquidGlassFeature.LAUNCHER)
+        val eff = settings.forFeature(feature)
         val opacityScale = eff.glassOpacityScale()
         NativeLiquidGlass.attachDirectBlur(
             host = host,
@@ -527,6 +570,7 @@ internal object NativeLauncherGlass {
         entry: Entry,
         settings: PanelSettings,
         density: Float,
+        feature: LiquidGlassFeature,
     ) {
         runCatching {
             val currentEffect = field(drawable, "mRenderEffect") as? RenderEffect
@@ -534,7 +578,7 @@ internal object NativeLauncherGlass {
                 entry.originalRenderEffect = currentEffect
                 entry.hasOriginalRenderEffect = true
             }
-            val eff = settings.forFeature(LiquidGlassFeature.LAUNCHER)
+            val eff = settings.forFeature(feature)
             val blurMultiplier = eff.effectiveOpticalParams(settings.glassStyle).blurMultiplier
             val rawPx = (16f * blurMultiplier * density).coerceIn(0f, 160f)
             val normalizedPx = if (rawPx < 0.5f) 0f else rawPx
@@ -589,13 +633,14 @@ internal object NativeLauncherGlass {
         entry: Entry,
         settings: PanelSettings,
         density: Float,
+        feature: LiquidGlassFeature,
     ) {
         val currentParam = findBlurParam(blurDrawable) ?: return
         val currentRadius = (field(currentParam, "c") as? Number)?.toInt() ?: return
         if (entry.originalLayerBlurRadius == null) {
             entry.originalLayerBlurRadius = currentRadius
         }
-        val eff = settings.forFeature(LiquidGlassFeature.LAUNCHER)
+        val eff = settings.forFeature(feature)
         val blurMultiplier = eff.effectiveOpticalParams(settings.glassStyle).blurMultiplier
         val targetRadius = (16f * blurMultiplier * density).roundToInt().coerceIn(1, 160)
         if (entry.appliedLayerBlurRadius == targetRadius && currentRadius == targetRadius) {
