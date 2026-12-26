@@ -90,6 +90,8 @@ internal val SettingsListTypography = Ios27ListTypography(
     sectionWeight = FontWeight.Medium,
 )
 
+private enum class MainPopupTarget { SETTINGS_MATERIAL, HOOK_MATERIAL, HOOK_FPS }
+
 @Composable
 private fun ActivationPage(activity: MainActivity) {
     val context: Context = activity
@@ -104,10 +106,14 @@ private fun ActivationPage(activity: MainActivity) {
     var restartConfirmVisible by remember { mutableStateOf(false) }
     var resetConfirmVisible by remember { mutableStateOf(false) }
     var clearLogConfirmVisible by remember { mutableStateOf(false) }
-    var popupTarget by remember { mutableStateOf<MaterialPopupTarget?>(null) }
-    var popupMounted by remember { mutableStateOf(false) }
+    var popupTarget by remember { mutableStateOf<MainPopupTarget?>(null) }
+    var popupMountedTarget by remember { mutableStateOf<MainPopupTarget?>(null) }
     var settingsAnchorRect by remember { mutableStateOf(Rect.Zero) }
     var settingsAnchorView by remember { mutableStateOf<View?>(null) }
+    var hookMaterialAnchorRect by remember { mutableStateOf(Rect.Zero) }
+    var hookMaterialAnchorView by remember { mutableStateOf<View?>(null) }
+    var hookFpsAnchorRect by remember { mutableStateOf(Rect.Zero) }
+    var hookFpsAnchorView by remember { mutableStateOf<View?>(null) }
     var modalOrigin by remember { mutableStateOf(Offset.Zero) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val activeTab = tab.coerceIn(0, SettingsTab.entries.lastIndex)
@@ -117,7 +123,7 @@ private fun ActivationPage(activity: MainActivity) {
     val scope = rememberCoroutineScope()
     val selectTab = rememberUpdatedState<(Int) -> Unit> { index ->
         popupTarget = null
-        popupMounted = false
+        popupMountedTarget = null
         if (index != tab) {
             tab = index
             activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -126,7 +132,7 @@ private fun ActivationPage(activity: MainActivity) {
     val onTabSelected = remember { { index: Int -> selectTab.value(index) } }
     val appearance = LocalSettingsAppearance.current
     LaunchedEffect(appearance.native) {
-        if (appearance.native != null) popupMounted = false
+        if (appearance.native != null) popupMountedTarget = null
     }
     fun saveSettings(value: PanelSettings) {
         settings = value
@@ -301,6 +307,8 @@ private fun ActivationPage(activity: MainActivity) {
                         }
                     },
                 )
+                val fpsLabels = GlassBlurFps.entries.map { glassBlurFpsLabel(it) }
+                val currentFps = GlassBlurFps.fromFps(settings.glassBlurFps)
                 Box(Modifier.fillMaxSize().onGloballyPositioned { modalOrigin = it.positionInWindow() }) {
                     val targetMaterial = appearance.material
                     val onSelectMaterial: (MaterialStyle) -> Unit = { style ->
@@ -308,15 +316,38 @@ private fun ActivationPage(activity: MainActivity) {
                     }
                     if (appearance.native != null) {
                         NativeMaterialPopupMenu(
-                            expanded = popupTarget != null,
+                            expanded = popupTarget == MainPopupTarget.SETTINGS_MATERIAL,
                             anchorView = settingsAnchorView,
                             selected = targetMaterial,
                             onSelect = onSelectMaterial,
                             onDismissRequest = { popupTarget = null },
                         )
+                        NativeOptionPopupMenu(
+                            expanded = popupTarget == MainPopupTarget.HOOK_MATERIAL,
+                            anchorView = hookMaterialAnchorView,
+                            options = LiquidGlassStyle.entries.map { it.title },
+                            selectedIndex = LiquidGlassStyle.entries.indexOf(settings.glassStyle),
+                            onSelect = { index ->
+                                LiquidGlassStyle.entries.getOrNull(index)?.let { style ->
+                                    saveSettings(settings.copy(glassStyle = style))
+                                }
+                            },
+                            onDismissRequest = { popupTarget = null },
+                        )
+                        NativeOptionPopupMenu(
+                            expanded = popupTarget == MainPopupTarget.HOOK_FPS,
+                            anchorView = hookFpsAnchorView,
+                            options = fpsLabels,
+                            selectedIndex = GlassBlurFps.entries.indexOf(currentFps),
+                            onSelect = { index ->
+                                GlassBlurFps.entries.getOrNull(index)?.let { mode ->
+                                    saveSettings(settings.copy(glassBlurFps = mode.fps))
+                                }
+                            },
+                            onDismissRequest = { popupTarget = null },
+                        )
                     } else {
-                        val anchorWindow = settingsAnchorRect
-                        val actions = MaterialStyle.entries.map { candidate ->
+                        val settingsActions = MaterialStyle.entries.map { candidate ->
                             GlassMenuAction(
                                 text = candidate.title,
                                 selected = candidate == targetMaterial,
@@ -326,20 +357,74 @@ private fun ActivationPage(activity: MainActivity) {
                                 },
                             )
                         }
+                        val hookMaterialActions = LiquidGlassStyle.entries.map { candidate ->
+                            GlassMenuAction(
+                                text = candidate.title,
+                                selected = candidate == settings.glassStyle,
+                                onClick = {
+                                    saveSettings(settings.copy(glassStyle = candidate))
+                                    popupTarget = null
+                                },
+                            )
+                        }
+                        val hookFpsActions = GlassBlurFps.entries.mapIndexed { idx, candidate ->
+                            GlassMenuAction(
+                                text = fpsLabels[idx],
+                                selected = candidate == currentFps,
+                                onClick = {
+                                    saveSettings(settings.copy(glassBlurFps = candidate.fps))
+                                    popupTarget = null
+                                },
+                            )
+                        }
                         val colors = LocalIos27PageColors.current
                         val optical = LocalGlassOpticalState.current
                         GlassBackdropProvider(backdrop) {
                             GlassMenuMaterialScope(opticalParams = optical.menuOpticalParams(dark)) {
                                 GlassMorphMenu(
-                                    expanded = popupTarget != null && anchorWindow != Rect.Zero,
-                                    anchor = anchorWindow.translate(-modalOrigin),
-                                    actions = actions,
+                                    expanded = popupTarget == MainPopupTarget.SETTINGS_MATERIAL && settingsAnchorRect != Rect.Zero,
+                                    anchor = settingsAnchorRect.translate(-modalOrigin),
+                                    actions = settingsActions,
                                     dark = dark,
                                     onDismiss = { popupTarget = null },
-                                    onReturnComplete = { if (popupTarget == null) popupMounted = false },
+                                    onReturnComplete = {
+                                        if (popupTarget == null && popupMountedTarget == MainPopupTarget.SETTINGS_MATERIAL) {
+                                            popupMountedTarget = null
+                                        }
+                                    },
                                     highlightStyle = currentGlassHighlight(),
                                     sourceSurface = { MaterialPopupValue(targetMaterial, colors.secondaryLabel) },
                                     sourceContent = { MaterialPopupValue(targetMaterial, colors.secondaryLabel) },
+                                )
+                                GlassMorphMenu(
+                                    expanded = popupTarget == MainPopupTarget.HOOK_MATERIAL && hookMaterialAnchorRect != Rect.Zero,
+                                    anchor = hookMaterialAnchorRect.translate(-modalOrigin),
+                                    actions = hookMaterialActions,
+                                    dark = dark,
+                                    onDismiss = { popupTarget = null },
+                                    onReturnComplete = {
+                                        if (popupTarget == null && popupMountedTarget == MainPopupTarget.HOOK_MATERIAL) {
+                                            popupMountedTarget = null
+                                        }
+                                    },
+                                    highlightStyle = currentGlassHighlight(),
+                                    sourceSurface = { OptionPopupValue(settings.glassStyle.title, colors.secondaryLabel) },
+                                    sourceContent = { OptionPopupValue(settings.glassStyle.title, colors.secondaryLabel) },
+                                )
+                                GlassMorphMenu(
+                                    expanded = popupTarget == MainPopupTarget.HOOK_FPS && hookFpsAnchorRect != Rect.Zero,
+                                    anchor = hookFpsAnchorRect.translate(-modalOrigin),
+                                    actions = hookFpsActions,
+                                    dark = dark,
+                                    onDismiss = { popupTarget = null },
+                                    onReturnComplete = {
+                                        if (popupTarget == null && popupMountedTarget == MainPopupTarget.HOOK_FPS) {
+                                            popupMountedTarget = null
+                                        }
+                                    },
+                                    highlightStyle = currentGlassHighlight(),
+                                    sourceSurface = { OptionPopupValue(glassBlurFpsLabel(currentFps), colors.secondaryLabel) },
+                                    sourceContent = { OptionPopupValue(glassBlurFpsLabel(currentFps), colors.secondaryLabel) },
                                 )
                             }
                         }
@@ -376,10 +461,34 @@ private fun ActivationPage(activity: MainActivity) {
                             },
                             onOpenSponsor = { activity.startActivity(SponsorActivity.createIntent(activity)) },
                         )
-                        1 -> PanelTabContent(
+                        1 -> SystemUiLiquidGlassSection(
                             settings = settings,
+                            hideMaterialValue = appearance.native == null && popupMountedTarget == MainPopupTarget.HOOK_MATERIAL,
+                            hideFpsValue = appearance.native == null && popupMountedTarget == MainPopupTarget.HOOK_FPS,
+                            onChange = ::saveSettings,
+                            onMaterialAnchorRect = { hookMaterialAnchorRect = it },
+                            onMaterialAnchorView = { hookMaterialAnchorView = it },
+                            onMaterialAnchorViewRelease = { if (hookMaterialAnchorView === it) hookMaterialAnchorView = null },
+                            onOpenMaterialMenu = {
+                                if (appearance.native == null && hookMaterialAnchorRect != Rect.Zero) {
+                                    popupMountedTarget = MainPopupTarget.HOOK_MATERIAL
+                                }
+                                popupTarget = MainPopupTarget.HOOK_MATERIAL
+                            },
+                            onFpsAnchorRect = { hookFpsAnchorRect = it },
+                            onFpsAnchorView = { hookFpsAnchorView = it },
+                            onFpsAnchorViewRelease = { if (hookFpsAnchorView === it) hookFpsAnchorView = null },
+                            onOpenFpsMenu = {
+                                if (appearance.native == null && hookFpsAnchorRect != Rect.Zero) {
+                                    popupMountedTarget = MainPopupTarget.HOOK_FPS
+                                }
+                                popupTarget = MainPopupTarget.HOOK_FPS
+                            },
+                            onOpenLiquidGlass = { activity.startActivity(LiquidGlassActivity.createIntent(activity)) },
                             onOpenVolumePanel = { activity.startActivity(VolumePanelActivity.createIntent(activity)) },
-                            onOpenSystemUiGlass = { activity.startActivity(SystemUiGlassActivity.createIntent(activity)) },
+                            onOpenFeature = { feature ->
+                                activity.startActivity(LiquidGlassFeatureActivity.createIntent(activity, feature))
+                            },
                         )
                         else -> SettingsTabContent(
                             settings = settings,
@@ -387,7 +496,7 @@ private fun ActivationPage(activity: MainActivity) {
                             launcherVisible = launcherVisible,
                             logSizeBytes = logSizeBytes,
                             settingsMaterial = appearance.material,
-                            hideMaterialValue = appearance.native == null && popupMounted,
+                            hideMaterialValue = appearance.native == null && popupMountedTarget == MainPopupTarget.SETTINGS_MATERIAL,
                             onChange = ::saveSettings,
                             onLauncherVisibleChange = { visible ->
                                 LauncherIcon.setVisible(context, visible)
@@ -397,8 +506,10 @@ private fun ActivationPage(activity: MainActivity) {
                             onSettingsAnchorView = { settingsAnchorView = it },
                             onSettingsAnchorViewRelease = { if (settingsAnchorView === it) settingsAnchorView = null },
                             onOpenSettingsMaterialMenu = {
-                                if (appearance.native == null && settingsAnchorRect != Rect.Zero) popupMounted = true
-                                popupTarget = MaterialPopupTarget.SETTINGS
+                                if (appearance.native == null && settingsAnchorRect != Rect.Zero) {
+                                    popupMountedTarget = MainPopupTarget.SETTINGS_MATERIAL
+                                }
+                                popupTarget = MainPopupTarget.SETTINGS_MATERIAL
                             },
                             onOpenAppLiquidGlass = {
                                 activity.startActivity(

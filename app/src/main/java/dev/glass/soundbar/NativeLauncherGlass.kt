@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
@@ -20,6 +21,7 @@ import java.lang.reflect.Method
 import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Applies AGSL Liquid Glass to ColorOS 17 OplusLauncher blur surfaces
@@ -46,6 +48,12 @@ internal object NativeLauncherGlass {
         var lastRole: LiquidGlassSurfaceRole? = null
         var lastRadius: Float? = null
         var lastSmallFolder: Boolean = false
+        var originalRenderEffect: RenderEffect? = null
+        var hasOriginalRenderEffect: Boolean = false
+        var appliedRenderEffect: RenderEffect? = null
+        var appliedRenderBlurPx: Float = Float.NaN
+        var originalLayerBlurRadius: Int? = null
+        var appliedLayerBlurRadius: Int = -1
         val type = field(drawable, "type") as? Int
 
         init {
@@ -267,6 +275,12 @@ internal object NativeLauncherGlass {
         }
 
         attachOrUpdate(host, drawable, settings, bounds.width(), bounds.height())
+        syncLayerBlurRadius(
+            blurDrawable = blurDrawable,
+            entry = entry,
+            settings = settings,
+            density = host.resources.displayMetrics.density.coerceAtLeast(1f),
+        )
 
         // Keep the position listener on the real canvas. Only the registration pixel is
         // recorded, covered by glass. Never draw the launcher's default or tinted layers.
@@ -316,6 +330,12 @@ internal object NativeLauncherGlass {
         }
         entry.ready()
         attachOrUpdate(host, drawable, settings, bounds.width(), bounds.height())
+        syncRenderEffectBlur(
+            drawable = drawable,
+            entry = entry,
+            settings = settings,
+            density = host.resources.displayMetrics.density.coerceAtLeast(1f),
+        )
         return NativeLiquidGlass.draw(drawable, canvas) { targetCanvas ->
             if (blurNode != null) {
                 targetCanvas.drawRenderNode(blurNode)
@@ -481,11 +501,134 @@ internal object NativeLauncherGlass {
 
     private fun detachIfTracked(drawable: Drawable) {
         val entry = entries.remove(drawable)
-        entry?.dispose()
+        if (entry != null) {
+            if (entry.hasOriginalRenderEffect) {
+                runCatching {
+                    val mode = field(drawable, "mBackdropMode") as? Int ?: 1
+                    Reflect.call(drawable, "setBackdropRenderEffect", entry.originalRenderEffect, mode)
+                }
+            }
+            val originalRadius = entry.originalLayerBlurRadius
+            if (originalRadius != null) {
+                val blurDrawable = field(drawable, "mBlurDrawable") as? Drawable
+                if (blurDrawable != null) {
+                    applyLayerBlurRadius(blurDrawable, originalRadius)
+                }
+            }
+            entry.dispose()
+        }
         if (entry != null || NativeLiquidGlass.isDirectBlurTarget(drawable)) {
             NativeLiquidGlass.detachDrawable(drawable)
         }
     }
+
+    private fun syncRenderEffectBlur(
+        drawable: Drawable,
+        entry: Entry,
+        settings: PanelSettings,
+        density: Float,
+    ) {
+        runCatching {
+            val currentEffect = field(drawable, "mRenderEffect") as? RenderEffect
+            if (!entry.hasOriginalRenderEffect) {
+                entry.originalRenderEffect = currentEffect
+                entry.hasOriginalRenderEffect = true
+            }
+            val eff = settings.forFeature(LiquidGlassFeature.LAUNCHER)
+            val blurMultiplier = eff.effectiveOpticalParams(settings.glassStyle).blurMultiplier
+            val rawPx = (16f * blurMultiplier * density).coerceIn(0f, 160f)
+            val normalizedPx = if (rawPx < 0.5f) 0f else rawPx
+            if (entry.appliedRenderBlurPx == normalizedPx && currentEffect === entry.appliedRenderEffect) {
+                return
+            }
+            val nextEffect = if (normalizedPx == 0f) {
+                null
+            } else {
+                RenderEffect.createBlurEffect(normalizedPx, normalizedPx, Shader.TileMode.CLAMP)
+            }
+            val mode = field(drawable, "mBackdropMode") as? Int ?: 1
+            Reflect.call(drawable, "setBackdropRenderEffect", nextEffect, mode)
+            entry.appliedRenderEffect = nextEffect
+            entry.appliedRenderBlurPx = normalizedPx
+        }.onFailure { ModuleDebugLog.w("GlassSoundbar", "RenderEffectDrawable blur radius sync failed", it) }
+    }
+
+    private fun findBlurParam(blurDrawable: Drawable): Any? {
+        field(blurDrawable, "H")?.takeIf { it.toString().startsWith("BlurParam(") }?.let { return it }
+        var cls: Class<*>? = blurDrawable.javaClass
+        while (cls != null && cls != Any::class.java) {
+            for (f in cls.declaredFields) {
+                if (f.type.isPrimitive || f.type == String::class.java) continue
+                val value = runCatching {
+                    f.isAccessible = true
+                    f.get(blurDrawable)
+                }.getOrNull() ?: continue
+                if (value.toString().startsWith("BlurParam(")) return value
+            }
+            cls = cls.superclass
+        }
+        return null
+    }
+
+    private fun findBlurParamCommitMethod(target: Any, paramClass: Class<*>): Method? {
+        var cls: Class<*>? = target.javaClass
+        while (cls != null && cls != Any::class.java) {
+            val found = cls.declaredMethods.firstOrNull { m ->
+                m.parameterCount == 2 && m.parameterTypes[0].isAssignableFrom(paramClass)
+            }
+            if (found != null) {
+                return found.apply { isAccessible = true }
+            }
+            cls = cls.superclass
+        }
+        return null
+    }
+
+    private fun syncLayerBlurRadius(
+        blurDrawable: Drawable,
+        entry: Entry,
+        settings: PanelSettings,
+        density: Float,
+    ) {
+        val currentParam = findBlurParam(blurDrawable) ?: return
+        val currentRadius = (field(currentParam, "c") as? Number)?.toInt() ?: return
+        if (entry.originalLayerBlurRadius == null) {
+            entry.originalLayerBlurRadius = currentRadius
+        }
+        val eff = settings.forFeature(LiquidGlassFeature.LAUNCHER)
+        val blurMultiplier = eff.effectiveOpticalParams(settings.glassStyle).blurMultiplier
+        val targetRadius = (16f * blurMultiplier * density).roundToInt().coerceIn(1, 160)
+        if (entry.appliedLayerBlurRadius == targetRadius && currentRadius == targetRadius) {
+            return
+        }
+        if (applyLayerBlurRadius(blurDrawable, targetRadius, currentParam)) {
+            entry.appliedLayerBlurRadius = targetRadius
+        }
+    }
+
+    private fun applyLayerBlurRadius(
+        blurDrawable: Drawable,
+        targetRadius: Int,
+        knownParam: Any? = null,
+    ): Boolean = runCatching {
+        val currentParam = knownParam ?: findBlurParam(blurDrawable) ?: return@runCatching false
+        val paramClass = currentParam.javaClass
+        val ctor = paramClass.getDeclaredConstructor().apply { isAccessible = true }
+        val cloned = ctor.newInstance()
+        for (name in arrayOf("a", "b", "d", "e")) {
+            val f = paramClass.declaredFields.firstOrNull { it.name == name } ?: continue
+            f.isAccessible = true
+            f.set(cloned, f.get(currentParam))
+        }
+        val radiusField = paramClass.declaredFields.firstOrNull { it.name == "c" } ?: return@runCatching false
+        radiusField.isAccessible = true
+        radiusField.setInt(cloned, targetRadius)
+        val commit = findBlurParamCommitMethod(blurDrawable, paramClass) ?: return@runCatching false
+        commit.invoke(blurDrawable, cloned, null)
+        true
+    }.onFailure {
+        ModuleDebugLog.w("GlassSoundbar", "LayerBlurDrawable blur radius sync failed", it)
+    }.getOrDefault(false)
 
     private fun resolveHostView(drawable: Drawable): View? {
         var cb: Drawable.Callback? = drawable.callback

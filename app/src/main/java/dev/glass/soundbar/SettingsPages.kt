@@ -33,41 +33,6 @@ import dev.liquidglass.ios27.Ios27Tokens
 import dev.liquidglass.ios27.LocalIos27PageColors
 import kotlinx.coroutines.delay
 
-private enum class HomeSectionRow { VOLUME_PANEL, SYSTEMUI_GLASS }
-
-@Composable
-internal fun PanelTabContent(
-    settings: PanelSettings,
-    onOpenVolumePanel: () -> Unit,
-    onOpenSystemUiGlass: () -> Unit,
-) {
-    val activeGlassCount = listOf(
-        settings.liquidGlassMaterial,
-        settings.notificationLiquidGlass,
-        settings.headsUpLiquidGlass,
-        settings.fluidCloudLiquidGlass,
-        settings.controlCenterLiquidGlass,
-        settings.lockscreenLiquidGlass,
-        settings.launcherLiquidGlass,
-    ).count { it }
-    val systemUiDetail = if (activeGlassCount > 0) "$activeGlassCount/7" else null
-    Ios27ListSection {
-        SettingsListRows(HomeSectionRow.entries) { row ->
-            when (row) {
-                HomeSectionRow.VOLUME_PANEL -> Ios27ListRow(
-                    title = stringResource(R.string.volume_panel_title),
-                    onClick = onOpenVolumePanel,
-                )
-                HomeSectionRow.SYSTEMUI_GLASS -> Ios27ListRow(
-                    title = stringResource(R.string.section_systemui_liquid_glass),
-                    detail = systemUiDetail,
-                    onClick = onOpenSystemUiGlass,
-                )
-            }
-        }
-    }
-}
-
 @Composable
 internal fun featureLiquidGlassDetail(settings: PanelSettings, feature: LiquidGlassFeature): String {
     if (!settings.hasFeatureOverride(feature)) {

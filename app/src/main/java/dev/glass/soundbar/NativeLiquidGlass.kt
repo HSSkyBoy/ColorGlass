@@ -56,6 +56,7 @@ internal object NativeLiquidGlass {
             if (state.scope == LiquidGlassScope.VOLUME ||
                 state.scope == LiquidGlassScope.CONTROL_CENTER ||
                 state.scope == LiquidGlassScope.NOTIFICATION ||
+                state.scope == LiquidGlassScope.LAUNCHER ||
                 state.role != LiquidGlassSurfaceRole.BUTTON ||
                 state.style != LiquidGlassStyle.IOS27
             ) return lens
