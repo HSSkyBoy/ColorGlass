@@ -3,10 +3,13 @@ package dev.glass.soundbar
 import android.view.View
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -31,11 +34,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.liquidglass.backdrop.Backdrop
@@ -52,6 +59,7 @@ import dev.liquidglass.ios27.Ios27ListRow
 import dev.liquidglass.ios27.Ios27ListRows
 import dev.liquidglass.ios27.Ios27ListSection
 import dev.liquidglass.ios27.Ios27Tokens
+import dev.liquidglass.ios27.LocalIos27ListTypography
 import dev.liquidglass.ios27.LocalIos27PageColors
 import dev.liquidglass.ios27.ios27PressedClickable
 
@@ -409,16 +417,76 @@ internal fun <T> SettingsListRows(
 
 @Composable
 internal fun SettingSwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val colors = LocalIos27PageColors.current
     if (LocalSettingsAppearance.current.native != null) {
-        Ios27ListRow(
-            title,
-            onClick = { onCheckedChange(!checked) },
-            disclosure = false,
-            trailing = { NativeSettingsSwitch(title, checked, onCheckedChange) },
-        )
+        Layout(
+            modifier = Modifier.fillMaxWidth(),
+            content = {
+                Box(
+                    modifier = Modifier
+                        .ios27PressedClickable(
+                            shape = RectangleShape,
+                            role = null,
+                            onClick = { onCheckedChange(!checked) },
+                        )
+                        .clearAndSetSemantics {},
+                )
+                Box(
+                    modifier = Modifier.padding(
+                        start = Ios27Tokens.RowPadding.dp,
+                        end = Ios27Tokens.TrailingGap.dp,
+                        top = Ios27Tokens.RowVerticalPadding.dp,
+                        bottom = Ios27Tokens.RowVerticalPadding.dp,
+                    ),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = title,
+                        color = colors.label,
+                        style = LocalIos27ListTypography.current.title,
+                    )
+                }
+                Box(
+                    modifier = Modifier.padding(end = Ios27Tokens.RowPadding.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    NativeSettingsSwitch(title, checked, onCheckedChange)
+                }
+            },
+        ) { measurables, constraints ->
+            val minRowHeightPx = Ios27Tokens.RowHeight.dp.roundToPx()
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val switchPlaceable = measurables[2].measure(loose)
+            val titleMaxWidth = if (constraints.hasBoundedWidth) {
+                (constraints.maxWidth - switchPlaceable.width).coerceAtLeast(0)
+            } else {
+                Constraints.Infinity
+            }
+            val titlePlaceable = measurables[1].measure(
+                loose.copy(
+                    minWidth = if (constraints.hasBoundedWidth) titleMaxWidth else 0,
+                    maxWidth = titleMaxWidth,
+                ),
+            )
+            val rowWidth = if (constraints.hasBoundedWidth) {
+                constraints.maxWidth
+            } else {
+                titlePlaceable.width + switchPlaceable.width
+            }
+            val rowHeight = maxOf(minRowHeightPx, titlePlaceable.height, switchPlaceable.height)
+                .coerceIn(constraints.minHeight, constraints.maxHeight)
+            val bgPlaceable = measurables[0].measure(Constraints.fixed(rowWidth, rowHeight))
+            layout(rowWidth, rowHeight) {
+                bgPlaceable.placeRelative(0, 0)
+                titlePlaceable.placeRelative(0, (rowHeight - titlePlaceable.height) / 2)
+                switchPlaceable.placeRelative(
+                    rowWidth - switchPlaceable.width,
+                    (rowHeight - switchPlaceable.height) / 2,
+                )
+            }
+        }
         return
     }
-    val colors = LocalIos27PageColors.current
     val backdrop = if (colors.group.alpha < 1f) null else rememberCanvasBackdrop { drawRect(colors.group) }
     val light = colors.page != Ios27Tokens.PageDark
     Ios27ListRow(title, trailing = {
@@ -443,27 +511,62 @@ internal fun SettingSwitchDetailRow(
     val native = LocalSettingsAppearance.current.native != null
     val backdrop = if (native || colors.group.alpha < 1f) null else rememberCanvasBackdrop { drawRect(colors.group) }
     val light = colors.page != Ios27Tokens.PageDark
-    Ios27ListRow(
-        title = title,
-        onClick = onClick,
-        disclosure = false,
-        trailing = {
+    val togglePadInteraction = remember { MutableInteractionSource() }
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
             Row(
+                modifier = Modifier
+                    .ios27PressedClickable(
+                        shape = RectangleShape,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                    .padding(
+                        start = Ios27Tokens.RowPadding.dp,
+                        end = 10.dp,
+                        top = Ios27Tokens.RowVerticalPadding.dp,
+                        bottom = Ios27Tokens.RowVerticalPadding.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Text(
+                    text = title,
+                    color = colors.label,
+                    style = LocalIos27ListTypography.current.title,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(Ios27Tokens.TrailingGap.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
                     tint = colors.secondaryLabel,
                     modifier = Modifier.size(20.dp),
                 )
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .height(22.dp)
-                        .background(colors.separator),
-                )
+            }
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(colors.separator),
+            )
+            Box(
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = togglePadInteraction,
+                        indication = null,
+                        role = null,
+                        onClick = { onCheckedChange(!checked) },
+                    )
+                    .clearAndSetSemantics {},
+            )
+            Box(
+                modifier = Modifier.padding(
+                    start = 10.dp,
+                    end = Ios27Tokens.RowPadding.dp,
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (native) {
                     NativeSettingsSwitch(title, checked, onCheckedChange)
                 } else {
@@ -477,7 +580,43 @@ internal fun SettingSwitchDetailRow(
                 }
             }
         },
-    )
+    ) { measurables, constraints ->
+        val minRowHeightPx = Ios27Tokens.RowHeight.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val dividerPlaceable = measurables[1].measure(loose)
+        val switchPlaceable = measurables[3].measure(loose)
+        val rightWidth = switchPlaceable.width
+        val leftMaxWidth = if (constraints.hasBoundedWidth) {
+            (constraints.maxWidth - dividerPlaceable.width - rightWidth).coerceAtLeast(0)
+        } else {
+            Constraints.Infinity
+        }
+        val leftMinHeight = maxOf(minRowHeightPx, switchPlaceable.height, dividerPlaceable.height, constraints.minHeight)
+            .coerceAtMost(constraints.maxHeight)
+        val leftPlaceable = measurables[0].measure(
+            loose.copy(
+                minWidth = if (constraints.hasBoundedWidth) leftMaxWidth else 0,
+                maxWidth = leftMaxWidth,
+                minHeight = leftMinHeight,
+            ),
+        )
+        val rowWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            leftPlaceable.width + dividerPlaceable.width + rightWidth
+        }
+        val rowHeight = maxOf(minRowHeightPx, leftPlaceable.height, switchPlaceable.height, dividerPlaceable.height)
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+        val rightTapPadPlaceable = measurables[2].measure(Constraints.fixed(rightWidth, rowHeight))
+        val dividerX = leftPlaceable.width
+        val switchX = dividerX + dividerPlaceable.width
+        layout(rowWidth, rowHeight) {
+            leftPlaceable.placeRelative(0, (rowHeight - leftPlaceable.height) / 2)
+            dividerPlaceable.placeRelative(dividerX, (rowHeight - dividerPlaceable.height) / 2)
+            rightTapPadPlaceable.placeRelative(switchX, 0)
+            switchPlaceable.placeRelative(switchX, (rowHeight - switchPlaceable.height) / 2)
+        }
+    }
 }
 
 @Composable

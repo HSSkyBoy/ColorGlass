@@ -124,6 +124,7 @@ internal fun SettingsAppearanceHost(activity: ComponentActivity, content: @Compo
 private fun NativeSettingsControl(
     session: ColorOs17SettingsComponents,
     modifier: Modifier = Modifier,
+    wrapWidth: Boolean = false,
     create: () -> Result<View>,
     update: (View) -> Result<Unit> = { Result.success(Unit) },
 ) {
@@ -136,7 +137,8 @@ private fun NativeSettingsControl(
                     clipToPadding = false
                     create().onSuccess { view ->
                         tag = view
-                        addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        val width = if (wrapWidth) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
+                        addView(view, FrameLayout.LayoutParams(width,
                             ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER))
                     }.onFailure { showNativeFailure(it) }
                 }
@@ -161,14 +163,20 @@ private fun FrameLayout.showNativeFailure(error: Throwable) {
 internal fun NativeSettingsSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val session = LocalSettingsAppearance.current.native!!
     val callback = rememberUpdatedState(onChange)
-    NativeSettingsControl(session, Modifier.wrapContentSize(), create = {
-        session.createSwitch(checked) { callback.value(it) }.onSuccess { it.contentDescription = title }
+    val syncRef = remember(session) { object { var syncing = false } }
+    NativeSettingsControl(session, Modifier.wrapContentSize(), wrapWidth = true, create = {
+        session.createSwitch(checked) { value ->
+            if (!syncRef.syncing) callback.value(value)
+        }.onSuccess { it.contentDescription = title }
     }, update = { view ->
         // Programmatic state synchronization must not save settings or trigger a second toggle.
-        (view as CompoundButton).apply {
-            setOnCheckedChangeListener(null)
-            isChecked = checked
-            setOnCheckedChangeListener { _, value -> callback.value(value) }
+        val compound = view as CompoundButton
+        compound.contentDescription = title
+        syncRef.syncing = true
+        try {
+            if (compound.isChecked != checked) compound.isChecked = checked
+        } finally {
+            syncRef.syncing = false
         }
         Result.success(Unit)
     })
