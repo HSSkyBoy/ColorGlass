@@ -6,7 +6,7 @@ internal object PanelSettingsJson {
 
     private val knownKeys = setOf(
         "enabled", "size", "tint", "tone", "dark_tone",
-        "ringer_button", "dnd_button", "headset_button", "hide_labels",
+        "ringer_button", "dnd_button", "headset_button", "hide_labels", "show_volume_percentage",
         "radius_scale", "headset_modes", "auto_thin", "left_side",
         "block_app_volume", "portrait_position", "landscape_position",
         "hook_log_level", "border_highlight", "length_scale",
@@ -46,6 +46,7 @@ internal object PanelSettingsJson {
             "dnd_button" to settings.dndButton,
             "headset_button" to settings.headsetButton,
             "hide_labels" to settings.hideLabels,
+            "show_volume_percentage" to settings.showVolumePercentage,
             "radius_scale" to settings.radiusScale,
             "headset_modes" to settings.headsetModes,
             "auto_thin" to settings.autoThin,
