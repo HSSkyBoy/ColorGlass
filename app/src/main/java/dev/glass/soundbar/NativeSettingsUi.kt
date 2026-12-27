@@ -160,14 +160,26 @@ private fun FrameLayout.showNativeFailure(error: Throwable) {
 }
 
 @Composable
-internal fun NativeSettingsSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun NativeSettingsSwitch(
+    title: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    interactive: Boolean = true,
+) {
     val session = LocalSettingsAppearance.current.native!!
     val callback = rememberUpdatedState(onChange)
     val syncRef = remember(session) { object { var syncing = false } }
     NativeSettingsControl(session, Modifier.wrapContentSize(), wrapWidth = true, create = {
         session.createSwitch(checked) { value ->
-            if (!syncRef.syncing) callback.value(value)
-        }.onSuccess { it.contentDescription = title }
+            if (!syncRef.syncing && interactive) callback.value(value)
+        }.onSuccess {
+            it.contentDescription = title
+            if (!interactive) {
+                it.isClickable = false
+                it.isFocusable = false
+                it.setOnTouchListener { _, _ -> false }
+            }
+        }
     }, update = { view ->
         // Programmatic state synchronization must not save settings or trigger a second toggle.
         val compound = view as CompoundButton
