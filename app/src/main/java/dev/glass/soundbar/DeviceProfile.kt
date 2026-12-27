@@ -1,9 +1,6 @@
 package dev.glass.soundbar
 
-import android.os.Build
-import java.util.Locale
-
-/** Contracts verified against each device's SystemUI 17.99.02 APK. */
+/** Reflection-verified SystemUI volume contracts (platform blur vs legacy edge stroke), not device-model locks. */
 internal enum class DeviceProfile(
     val backgroundOwner: String?,
     val backgroundField: String,
@@ -21,7 +18,7 @@ internal enum class DeviceProfile(
 
         fun detect(loader: ClassLoader): DeviceProfile? {
             val attempts = mutableListOf<String>()
-            current = select(Build.MODEL) { profile ->
+            current = select { profile ->
                 runCatching {
                     val view = Class.forName("com.oplus.systemui.volume.view.OplusVolumeDialogView", false, loader)
                     val slider = Class.forName("com.oplus.systemui.volume.OplusVolumeSeekBar", false, loader)
@@ -38,17 +35,13 @@ internal enum class DeviceProfile(
                     onFailure = { attempts += "$profile rejected: ${it.javaClass.simpleName}: ${it.message}"; false }
                 )
             }
-            val source = if (current != null && current == forModel(Build.MODEL)) "model+contract" else "contract-search"
-            detectionSummary = "model=${Build.MODEL} source=$source selected=$current; ${attempts.joinToString("; ")}"
+            detectionSummary = "source=contract-scan selected=$current; ${attempts.joinToString("; ")}"
             return current
         }
 
-        /** Prefer the named device, then try the other verified contract. */
-        fun select(model: String, matches: (DeviceProfile) -> Boolean): DeviceProfile? {
-            val preferred = forModel(model)
-            val candidates = (listOfNotNull(preferred) + listOf(ONEPLUS_15, ACE_6)).distinct()
-            return candidates.firstOrNull(matches)
-        }
+        /** Scan verified SystemUI volume contracts in priority order (platform blur first, then legacy). */
+        fun select(matches: (DeviceProfile) -> Boolean): DeviceProfile? =
+            listOf(ONEPLUS_15, ACE_6).firstOrNull(matches)
 
         fun verifyContract(profile: DeviceProfile, view: Class<*>, host: Class<*>) {
             val owner = profile.backgroundOwner?.let { fieldType(view, it) } ?: view
@@ -63,14 +56,6 @@ internal enum class DeviceProfile(
                 catch (_: NoSuchFieldException) { type = type.superclass }
             }
             throw NoSuchFieldException("${owner.name}.$name")
-        }
-
-        fun forModel(model: String): DeviceProfile? = when (
-            model.trim().lowercase(Locale.ROOT).replace(" ", "")
-        ) {
-            "plq110", "oneplusace6", "一加ace6" -> ACE_6
-            "plk110", "oneplus15", "一加15" -> ONEPLUS_15
-            else -> null
         }
     }
 }

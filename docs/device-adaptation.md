@@ -1,6 +1,143 @@
-# 设备适配依据
+# 适配接口与版本基线
 
-## 2026-10-05 APK 对比
+## 适配原则
+
+- **纯契约扫描，不锁机型**：`DeviceProfile.kt` 已移除 `Build.MODEL` / `forModel()` 机型表，Hook 时直接按反射契约探测并缓存；日志中的 `source=contract-scan` 记录实际命中的契约与拒选原因。
+- **按 APK 版本号维护基线**：新增或对比 ROM 时，仅记录目标 APK 的包名、`versionName` 与 `versionCode`，不再按设备型号维护分支。
+- **混淆字段自适应**：对经 R8 混淆的桌面底层模糊类与 `SystemUIPlugin` 流体云容器，优先走已验证快路径，未命中时按字段类型与结构自动扫描并缓存。
+
+## 已验证 APK 版本基线
+
+| APK | 包名 | versionName | versionCode | 命中契约 / 关键字段 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| `SystemUI.apk` | `com.android.systemui` | `17.99.02.1020` | `179902` | `ONEPLUS_15`（平台模糊） | 来自 `17.0.2.302` `system_ext.img`（SHA-256 `d529e252…`）；42/44 目标类精确命中（`OplusCloseAll` 为前缀，`OplusVolumeSettingsButtonMaterialHost` 仅旧契约使用） |
+| `SystemUI.apk` | `com.android.systemui` | `17.99.02.1020` | `179902` | `ONEPLUS_15`（平台模糊） | 来自 `17.0.2.300` `system_ext.img`（Find X9 Ultra 包，SHA-256 `97c79006…`）；全部 41 个非旧契约核心类与 `OplusVolumeDialogView$initODICaptionsH$1.sideAccessoryHosts()` 命中 |
+| `SystemUI.apk` | `com.android.systemui` | `17.99.02` | — | `ONEPLUS_15` / `ACE_6` | 见下方 `2026-10-05` 历史对比记录 |
+| `SystemUIPlugin.apk` | `com.oplus.systemui.plugins` | `17.000.002` | `17000002` | `r8.t41.l`、`InstantContainer`（`h`/`q`） | 来自 `17.0.2.302` 与 `17.0.2.300`（Find X9 Ultra）`system_ext.img`（SHA-256 完全一致：`7ea667f2…`）；全部 Hook 契约直接匹配 |
+| `OplusLauncher.apk` | `com.android.launcher` | `17.6.3` | `170060003` | `v/G/l/e` + `H`/`c`（`defpackage.ls0` → `com.oplus.posteffect.drawable.b` → `a`） | 来自 `17.0.2.302` `system_ext.img`；与 `17.6.4` 快路径完全一致 |
+| `OplusLauncher.apk` | `com.android.launcher` | `17.6.4` | `170060004` | `v/G/l/e` + `H`/`c`（`defpackage.is0`、`com.oplus.posteffect.drawable.b.n(et0, g34)` → `a`） | 快路径 1；已由 `17.0.2.300` `system_ext.img`（Find X9 Ultra，SHA-256 `c612d59a…`）通过 REA 核对，`pi0.a → af2(a: Bitmap, b: boolean)`、`et0` 无参构造且 `c` 为 `blurRadius` |
+| `OplusLauncher.apk` | `com.android.launcher` | `17.5.5` | — | `q/B/k/d` + `H`/`c` | 快路径 2 |
+
+---
+
+## SystemUI 适配接口
+
+### 1. 音量面板契约探测（`DeviceProfile.kt`）
+
+Hook `com.android.systemui` 时，依次按以下优先级执行纯反射契约扫描：
+
+1. **`ONEPLUS_15`（平台模糊契约，优先）**
+2. **`ACE_6`（旧版描边契约，回退）**
+
+两套契约均要求 `OplusVolumeDialogView` 具备通用容器字段：`mDialogView`、`mVolumeRecyclerview`、`volumeListAdapter`、`volumeInteractor`、`mMoreRowStreamLl`，以及 `OplusVolumeSeekBar.mMaterialHost`。
+
+| 契约项 | `ONEPLUS_15`（平台模糊） | `ACE_6`（旧版描边） |
+| --- | --- | --- |
+| 面板背景宿主与字段 | `OplusVolumeDialogView.blurHostHelper.panelBackground` | `OplusVolumeDialogView.mVolumeBackgroundBlurDrawable` |
+| 滑块可见边界方法 | `mMaterialHost.resolveVisualShapeInto(Rect)` | `mMaterialHost.resolveVisualCapsuleInto(Rect)` |
+| 独立描边宿主类 | 不要求（保留平台材质渲染；包内存在 `OplusVolumeSettingsButtonDrawableHelper`） | 要求 `com.oplus.systemui.volume.utils.material.OplusVolumeSettingsButtonMaterialHost` 存在 |
+
+两套契约均不匹配时不安装音量面板 Hook，并记录 `detectionSummary`。
+
+侧边快捷按钮宿主（`SoundbarModule.installAccessoryHostsHook`）自动按序探测以下合成内部类，要求存在 `this$0`（指向 `OplusVolumeDialogView`）与返回 `List` 的 `sideAccessoryHosts()`：
+- `OplusVolumeDialogView$blurHostHelper$1`
+- `OplusVolumeDialogView$initODICaptionsH$1`
+
+### 2. 其余 SystemUI 核心 Hook 类（`SoundbarModule.kt` / `NativeSystemUiGlass.kt`）
+
+- **音量**：`OplusVolumeDialogImpl`、`OplusVolumeDialogView`、`OplusVolumeSeekBar`、`OplusVolumeRow`、`VolumeListAdapter`、`IconAbility`、`VolumeLayoutUtil`、`VolumeItemAnimator`、`OplusVolumeSideAccessoryButton`、`VolumeBlurManager`、`VolumeBlurConfigWriter`、`OplusVolumeBlurDrawableFinder`、`VolumeAnimUtil`
+- **通知 / 模糊 / Scrim / 流体云宿主**：`NotificationBackgroundViewExtImp`、`ViewBlurManager`、`PlatformBlurManagerImpl`、`SeedlingPluginManager`、`ScrimControllerExImp`、`ScrimViewExImp`、`ScrimView`、`OplusCustomRow`、`NotificationSpotLightDelegate`、`NotificationMaterialShadowEdgeUtils`、`NotificationPlatFormBlurParamsManager`
+- **前缀匹配类**：`com.oplus.systemui.statusbar.notification.OplusCloseAll`（实际命中 `OplusCloseAllController` / `OplusCloseAllButton`）、`com.oplus.systemui.separate.OplusQSSimpleHeader` 等
+- **控制中心 / 媒体 / 锁屏**：`QSLottieAnimationView`、`LightStyleStrokeDrawable`、`OplusQsMediaBackgroundDrawable`、`MultiLightDrawable`、`CapsuleBackgroundHelper`、`StrokeView`、`OplusImmersiveBgContainer`、`OplusKeyguardBottomAreaViewBinder`、`CustomOplusKeyguardStyleClock`
+- **底层渲染与通用控件**：`com.oplus.posteffect.drawable.BaseDrawable`、`com.oplus.posteffect.Blur` / `BlurDrawable` / `BlurParam`、`COUIShadowEdgeDrawable`、`COUISpotLightEffectDrawable`、`PasswordDialKeyBlurHolder`
+
+---
+
+## SystemUIPlugin 流体云适配接口
+
+涉及类加载器由 `SeedlingPluginManager` 传入（`SoundbarModule.kt`）：
+
+| 目标类 | Hook 方法 / 作用 |
+| --- | --- |
+| `com.oplus.systemui.plugins.seedling.card.ui.view.CardBackgroundView` | `onDetachedFromWindow()`、`setBlurRadiusFollowAlpha(float)` 及绘制同步 |
+| `com.oplus.systemui.plugins.seedling.card.ui.view.CardGradientOverlayView` | 卡片渐变遮罩层识别 |
+| `com.oplus.systemui.plugins.shared.template.page.view.PageBackgroundView` | 页面背景层识别 |
+| `com.oplus.systemui.plugins.shared.template.component.media.view.MediaBackGroundView` | 媒体背景层识别 |
+| `com.oplus.systemui.plugins.seedling.card.ui.view.InstantContainer` | `dispatchDraw(Canvas)`、`onDetachedFromWindow()` |
+| `com.oplus.systemui.plugins.r8.t41` | 卡片背景初始化方法（见下） |
+
+### 混淆自适应规则
+
+1. **`InstantContainerFieldScanner`（顶层 `internal object`，`ConcurrentHashMap` 缓存）**：
+   - `vrmField`：优先字段名 `q` 且声明类型或运行时类型含 `ViewRootManager` → 声明类型含 `ViewRootManager` → 运行时非空值类型含 `ViewRootManager`。
+   - `targetViewField`（`View` 可赋值字段）：优先字段名 `h`（非空或唯一 `View` 字段）→ 已挂载（`isAttachedToWindow`）或有效尺寸（`width > 0 && height > 0`）→ 唯一非空 `View` 字段 → 字段名 `h`。
+   - `isAttachedToWindow` / `width` / `height` 均以 `runCatching` 保护，避免 JVM 单元测试未 mock 方法报错。
+2. **`com.oplus.systemui.plugins.r8.t41` 方法匹配**：
+   - 优先匹配名为 `l` 的 3 参方法，首参可赋值 `android.view.View`。
+   - 若方法名被 R8 改动，回退匹配任意 3 参 declared method：`(View, *ViewRootManager*, View)`。
+
+---
+
+## OplusLauncher 桌面与后台管理适配接口
+
+### 1. 桌面 Hook 类（`SoundbarModule.kt` / `NativeLauncherGlass.kt`）
+
+| 目标类 | Hook 方法 |
+| --- | --- |
+| `com.android.launcher3.uioverrides.states.blurdrawable.LayerBlurDrawable` | `draw(Canvas)`（`mBlurDrawable` 为底层模糊 Drawable，如 `17.6.3` 中的 `defpackage.ls0` → `com.oplus.posteffect.drawable.b` → `a`） |
+| `com.android.launcher3.uioverrides.states.blurdrawable.RenderEffectDrawable` | `draw(Canvas)`（配合 `mRenderEffect`、`mBackdropMode`、`setBackdropRenderEffect`） |
+| `com.android.launcher3.allapps.search.AllAppsBlurUtils` | `setBlurProgress(View, float)` |
+| `com.android.launcher3.allapps.OplusAllAppCategoryTabView` | `getCustomBackgroundPaint()` |
+| `com.coui.appcompat.segmentbutton.COUISegmentButtonLayout` | `onDraw(Canvas)` |
+
+### 2. 后台管理清除按钮识别（`NativeLauncherGlass.isRecentsClearHost`）
+
+独立走 `LiquidGlassFeature.RECENTS` 配置，不跟随桌面配置。通过以下类名与资源 ID 匹配：
+- 类名：`OplusClearAllPanelView`、`OplusCleanStorageView`、`OverviewActionsView`
+- 资源 ID：`btn_clear`、`oplus_clear_all_panel`、`clear_and_clean_panel`、`clean_storage_button`、`overview_actions_view`
+
+### 3. 桌面底层模糊类混淆字段自适应（`NativeLauncherGlass.kt`）
+
+`resolveWallpaperLayout(target, boundsToSkip)` 使用 `ConcurrentHashMap` 缓存：
+
+1. **快路径**：
+   - `17.6.3` / `17.6.4`：`lock=v`、`holder=G`、`image=a`、`bitmap=a`、`invalidFlag=b`、`matrix=l`、`position=e`
+   - `17.5.5`：`lock=q`、`holder=B`、`image=a`、`bitmap=a`、`invalidFlag=b`、`matrix=k`、`position=d`
+2. **类型/结构回退扫描**：
+   - `matrixField`：非空 `Matrix` 字段（否则首个 `Matrix` 字段）。
+   - `positionField`：与 `boundsToSkip` 不同且非空的 `Rect` 字段。
+   - `bitmap` 链路：先扫描 1 跳 `holder -> Bitmap`，再扫描 2 跳 `holder -> image -> Bitmap`（跳过回收的 `Bitmap` 及 `java.*` / `android.*` / `kotlin.*` 类型）；`invalidFlagField` 优先取 `b`，否则取唯一 `Boolean` 字段。
+   - `lockField`：优先 `v`/`q` 且类型为 `Any` 的非空字段，否则首个非空 `Any` 字段。
+3. **`BlurParam` 与半径字段自适应**：
+   - `findBlurParam`：优先字段 `H`，否则扫描 `toString().startsWith("BlurParam(")` 的非基础字段并缓存。
+   - `resolveBlurParamRadiusField`：用正则 `(?:blurRadius|radius)\s*=\s*(-?\d+)` 匹配数值对应的 `Int` 字段 → 优先 `c` → 首个值在 `1..500` 的 `Int` 字段 → 首个 `Int` 字段。
+   - `cloneBlurParamWithRadius`：无参构造并复制继承链全部非静态字段后写入目标半径，提交方法按参数类型匹配（如 `17.6.3` 中 `com.oplus.posteffect.drawable.b.n(gt0, g34)`）。
+
+---
+
+## 可选作用域接口
+
+- **系统框架（`android`）**：`com.android.server.policy.PhoneWindowManager.dispatchDirectAudioEvent(KeyEvent)`（`SoundbarModule.kt`，用于禁止前台应用覆盖系统音量条）。
+- **游戏助手（`com.oplus.games`）**：`GameMultiAppVolume.kt`
+  - `com.oplus.games.legacy.multivolume.MultiVolumeManager$showMultiVolumeViewForUser$1`
+  - `com.oplus.games.legacy.multivolume.LegacyMultiVolumeFeature`
+  - `business.module.volume.GameVolumeUiFeature`（布尔方法 `isFeatureEnabled`、`isNewGameVolumeBarEnabled`、`isSupportNewVolumeBar`、`onVolumeKeyDown` 及 void 方法 `armEarlyGameVolumeIntercept`、`ensureEarlyGameVolumeSession`、`gameStart`、`showSidePanel`、`invalidateGateAndReconcile`、`onMultiVolumeSwitchChanged`、`onUserPresent`、`gameAssistantSwitchChange`）
+
+---
+
+## 新版本核对流程
+
+1. 使用 `extract.erofs` 从目标版本 `system_ext.img` 提取 `SystemUI.apk`、`OplusLauncher.apk`、`SystemUIPlugin.apk`，记录包名、`versionName`、`versionCode`。
+2. 使用 REA（`inspect-android-package` / `search-android-classes` / `inspect-android-class` / `inspect-android-method`）逐项核对上述契约与混淆字段。
+3. 若出现新的契约或 R8 改名，优先补充自适应扫描规则或新快路径，并同步更新单元测试：
+   - [DeviceProfileTest.kt](file:///c:/IDE/Android/ColorGlass/app/src/test/java/dev/glass/soundbar/DeviceProfileTest.kt)
+   - [NativeLauncherGlassTest.kt](file:///c:/IDE/Android/ColorGlass/app/src/test/java/dev/glass/soundbar/NativeLauncherGlassTest.kt)
+   - [PluginFieldScanTest.kt](file:///c:/IDE/Android/ColorGlass/app/src/test/java/dev/glass/soundbar/PluginFieldScanTest.kt)
+4. 运行 `node tools/check-framework-color-picker.mjs` 与 `.\gradlew.bat testDebugUnitTest assembleDebug --no-daemon --console=plain` 验证通过后再登记到上方「已验证 APK 版本基线」。
+
+---
+
+## 历史记录：2026-10-05 APK 对比
 
 | 项目 | 一加 Ace 6（PLQ110） | 一加 15（PLK110） |
 | --- | --- | --- |
@@ -37,7 +174,7 @@
 
 0.3.20 对照新版 OplusVolumeSeekBar.draw → OplusVolumeBarMaterialHost.syncBeforeDraw → syncVolumeBarPlatformLightBounds → writeBarPlatform，外框改用相同的展开音量条 LightTemplate：随亮暗主题选择 BAR_STROKE_LIGHT/DARK，包含原生 OpticsParams 和 InnerShadowParams，通过 applyTemplate 匹配外框尺寸和圆角。此前使用收起侧边条的描边预设，且未带完整光学包。模块外框描边在系统全局描边开关关闭时仍使用原生预设，但不修改该开关。保留原面板混色、模糊半径和代理；恢复时归还光学包原值，绘制时用原生 Drawable alpha 同步整体光学包淡出，避免描边透明度重复相乘。原生 COUISpotLightEffectDrawable 仅负责按压聚光，未添加到外框。实机效果待用户验证。
 
-## 验证范围
+## 历史验证范围
 
 2026-10-06：Ace 6 安装上述一加 15 APK 后，实机确认自动选择 ONEPLUS_15，收起按钮可见、四条滑块对齐。0.3.8 开启新版静态模糊的圆角裁剪，并通过 `assignSideAccessoryBackground` 单独绑定新增按钮背景；实机截图确认圆角及模糊恢复。按钮点击切换尚未完成验收。0.3.10 新接口外侧快捷图标跟随原生更多按钮的实时 imageTintList；系统清除 tint 时使用原生 more_row_stream_system 矢量的默认 #4D4D4D。勿扰开启仍为原蓝色，旧接口颜色保持不变。
 

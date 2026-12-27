@@ -8,6 +8,66 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 
 /** The ROM owns the dialog, materials, rows, gestures and audio policy. */
+internal data class InstantContainerFields(
+    val targetViewField: java.lang.reflect.Field,
+    val vrmField: java.lang.reflect.Field,
+)
+
+internal object InstantContainerFieldScanner {
+    private val cache =
+        java.util.concurrent.ConcurrentHashMap<Class<*>, InstantContainerFields>()
+
+    private fun collectInstanceFields(cls: Class<*>): List<java.lang.reflect.Field> {
+        val result = mutableListOf<java.lang.reflect.Field>()
+        var current: Class<*>? = cls
+        while (current != null && current != Any::class.java) {
+            for (f in current.declaredFields) {
+                if (!java.lang.reflect.Modifier.isStatic(f.modifiers)) {
+                    f.isAccessible = true
+                    result.add(f)
+                }
+            }
+            current = current.superclass
+        }
+        return result
+    }
+
+    fun resolve(container: Any): InstantContainerFields? {
+        val cls = container.javaClass
+        cache[cls]?.let { return it }
+        val fields = collectInstanceFields(cls)
+
+        val vrmField = fields.firstOrNull { f ->
+            f.name == "q" && (
+                f.type.name.contains("ViewRootManager") ||
+                    runCatching { f.get(container)?.javaClass?.name?.contains("ViewRootManager") == true }.getOrDefault(false)
+                )
+        } ?: fields.firstOrNull { f ->
+            f.type.name.contains("ViewRootManager")
+        } ?: fields.firstOrNull { f ->
+            runCatching { f.get(container)?.javaClass?.name?.contains("ViewRootManager") == true }.getOrDefault(false)
+        } ?: return null
+
+        val viewFields = fields.filter { android.view.View::class.java.isAssignableFrom(it.type) }
+        val targetViewField = viewFields.firstOrNull { f ->
+            f.name == "h" && (runCatching { f.get(container) != null }.getOrDefault(false) || viewFields.size == 1)
+        } ?: viewFields.firstOrNull { f ->
+            val v = runCatching { f.get(container) as? android.view.View }.getOrNull() ?: return@firstOrNull false
+            val attached = runCatching { v.isAttachedToWindow }.getOrDefault(false)
+            val sized = runCatching { v.width > 0 && v.height > 0 }.getOrDefault(false)
+            attached || sized
+        } ?: viewFields.filter { f ->
+            runCatching { f.get(container) != null }.getOrDefault(false)
+        }.singleOrNull()
+            ?: viewFields.firstOrNull { it.name == "h" }
+            ?: return null
+
+        return InstantContainerFields(targetViewField, vrmField).also {
+            cache[cls] = it
+        }
+    }
+}
+
 class SoundbarModule : XposedModule() {
     private val hookedBaseDrawableClasses = java.util.Collections.synchronizedSet(
         java.util.Collections.newSetFromMap(java.util.WeakHashMap<Class<*>, Boolean>())
@@ -192,10 +252,18 @@ class SoundbarModule : XposedModule() {
                 false,
                 loader,
             )
-            bgUtilsClass.declaredMethods.filter {
+            val candidates = bgUtilsClass.declaredMethods.filter {
                 it.name == "l" && it.parameterCount == 3 &&
                     android.view.View::class.java.isAssignableFrom(it.parameterTypes[0])
-            }.forEach { method ->
+            }.ifEmpty {
+                bgUtilsClass.declaredMethods.filter {
+                    it.parameterCount == 3 &&
+                        android.view.View::class.java.isAssignableFrom(it.parameterTypes[0]) &&
+                        it.parameterTypes[1].name.contains("ViewRootManager") &&
+                        android.view.View::class.java.isAssignableFrom(it.parameterTypes[2])
+                }
+            }
+            candidates.forEach { method ->
                 hook(method).intercept { chain ->
                     val result = chain.proceed()
                     val targetView = chain.getArg(0) as? android.view.View
@@ -227,8 +295,9 @@ class SoundbarModule : XposedModule() {
                 hook(method).intercept { chain ->
                     val container = chain.thisObject
                     if (container != null) {
-                        val targetView = Reflect.fieldOrNull(container, "h") as? android.view.View
-                        val vrm = Reflect.fieldOrNull(container, "q")
+                        val fields = InstantContainerFieldScanner.resolve(container)
+                        val targetView = fields?.targetViewField?.let { runCatching { it.get(container) as? android.view.View }.getOrNull() }
+                        val vrm = fields?.vrmField?.let { runCatching { it.get(container) }.getOrNull() }
                         if (targetView != null && targetView.isAttachedToWindow && vrm != null) {
                             runCatching { NativeSystemUiGlass.syncFluidCardBlur(targetView, vrm, null) }
                                 .onFailure { ModuleDebugLog.w("GlassSoundbar", "InstantContainer draw sync failed", it) }
@@ -243,8 +312,11 @@ class SoundbarModule : XposedModule() {
                 hook(method).intercept { chain ->
                     val container = chain.thisObject
                     if (container != null) {
-                        (Reflect.fieldOrNull(container, "h") as? android.view.View)?.let { targetView ->
-                            runCatching { NativeSystemUiGlass.detachFluidCardBlur(targetView) }
+                        val targetView = InstantContainerFieldScanner.resolve(container)?.targetViewField
+                            ?.let { runCatching { it.get(container) as? android.view.View }.getOrNull() }
+                            ?: (Reflect.fieldOrNull(container, "h") as? android.view.View)
+                        targetView?.let {
+                            runCatching { NativeSystemUiGlass.detachFluidCardBlur(it) }
                         }
                     }
                     chain.proceed()

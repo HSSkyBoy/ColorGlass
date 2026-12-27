@@ -18,7 +18,9 @@ import android.view.ViewTreeObserver
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -519,19 +521,205 @@ internal object NativeLauncherGlass {
 
     private var lastWallpaper: Wallpaper? = null
 
+    internal class WallpaperFieldLayout(
+        val lockField: Field?,
+        val holderField: Field,
+        val imageField: Field?,
+        val bitmapField: Field,
+        val invalidFlagField: Field?,
+        val matrixField: Field,
+        val positionField: Field,
+    )
+
+    private val wallpaperLayouts = ConcurrentHashMap<Class<*>, WallpaperFieldLayout>()
+    private val blurParamFields = ConcurrentHashMap<Class<*>, Field>()
+    private val blurParamRadiusFields = ConcurrentHashMap<Class<*>, Field>()
+    private val blurParamRadiusRegex = Regex("""(?:blurRadius|radius)\s*=\s*(-?\d+)""", RegexOption.IGNORE_CASE)
+
+    private fun instanceFields(cls: Class<*>): List<Field> {
+        val result = mutableListOf<Field>()
+        var current: Class<*>? = cls
+        while (current != null && current != Any::class.java) {
+            for (f in current.declaredFields) {
+                if (!Modifier.isStatic(f.modifiers)) {
+                    f.isAccessible = true
+                    result.add(f)
+                }
+            }
+            current = current.superclass
+        }
+        return result
+    }
+
+    private fun findInstanceField(cls: Class<*>, name: String): Field? {
+        var current: Class<*>? = cls
+        while (current != null && current != Any::class.java) {
+            try {
+                return current.getDeclaredField(name).apply {
+                    if (Modifier.isStatic(modifiers)) return null
+                    isAccessible = true
+                }
+            } catch (_: NoSuchFieldException) {
+                current = current.superclass
+            }
+        }
+        return null
+    }
+
+    private fun isCandidateObjectType(type: Class<*>): Boolean {
+        if (type.isPrimitive || type.isArray || type.isEnum || type == String::class.java) return false
+        val name = type.name
+        return !name.startsWith("java.") && !name.startsWith("android.") && !name.startsWith("kotlin.")
+    }
+
+    private fun findInvalidFlagField(imageClass: Class<*>): Field? {
+        val boolFields = instanceFields(imageClass).filter {
+            it.type == Boolean::class.javaPrimitiveType || it.type == java.lang.Boolean::class.java
+        }
+        return boolFields.firstOrNull { it.name == "b" }
+            ?: boolFields.singleOrNull()
+    }
+
+    private fun tryKnownWallpaperLayout(
+        target: Any,
+        lockName: String,
+        holderName: String,
+        matrixName: String,
+        positionName: String,
+    ): WallpaperFieldLayout? {
+        val cls = target.javaClass
+        val matrixField = findInstanceField(cls, matrixName)?.takeIf { Matrix::class.java.isAssignableFrom(it.type) } ?: return null
+        val positionField = findInstanceField(cls, positionName)?.takeIf { Rect::class.java.isAssignableFrom(it.type) } ?: return null
+        val holderField = findInstanceField(cls, holderName) ?: return null
+        val lockField = findInstanceField(cls, lockName)
+        val holder = runCatching { holderField.get(target) }.getOrNull() ?: return null
+        val imageField = findInstanceField(holder.javaClass, "a") ?: return null
+        val image = runCatching { imageField.get(holder) }.getOrNull() ?: return null
+        val bitmapField = findInstanceField(image.javaClass, "a")?.takeIf { Bitmap::class.java.isAssignableFrom(it.type) } ?: return null
+        val invalidFlagField = findInstanceField(image.javaClass, "b")?.takeIf {
+            it.type == Boolean::class.javaPrimitiveType || it.type == java.lang.Boolean::class.java
+        }
+        val bitmap = runCatching { bitmapField.get(image) as? Bitmap }.getOrNull() ?: return null
+        val position = runCatching { positionField.get(target) as? Rect }.getOrNull() ?: return null
+        if (bitmap.isRecycled || position.isEmpty) return null
+        return WallpaperFieldLayout(
+            lockField = lockField,
+            holderField = holderField,
+            imageField = imageField,
+            bitmapField = bitmapField,
+            invalidFlagField = invalidFlagField,
+            matrixField = matrixField,
+            positionField = positionField,
+        )
+    }
+
+    internal fun resolveWallpaperLayout(target: Any, boundsToSkip: Rect? = null): WallpaperFieldLayout? {
+        val cls = target.javaClass
+        wallpaperLayouts[cls]?.let { return it }
+
+        // Fast path for known ColorOS 17.6.4 (v/G/l/e) and 17.5.5 (q/B/k/d) layouts.
+        val known = tryKnownWallpaperLayout(target, "v", "G", "l", "e")
+            ?: tryKnownWallpaperLayout(target, "q", "B", "k", "d")
+        if (known != null) {
+            wallpaperLayouts[cls] = known
+            ModuleDebugLog.i(
+                "ColorGlass",
+                "Launcher wallpaper layout matched known profile: cls=${cls.name} lock=${known.lockField?.name} holder=${known.holderField.name} matrix=${known.matrixField.name} pos=${known.positionField.name}",
+            )
+            return known
+        }
+
+        // Adaptive type-based scan for renamed/obfuscated ColorOS 17 builds.
+        val fields = instanceFields(cls)
+        val matrixFields = fields.filter { it.type == Matrix::class.java }
+        val matrixField = matrixFields.firstOrNull { runCatching { it.get(target) != null }.getOrDefault(false) }
+            ?: matrixFields.firstOrNull()
+            ?: return null
+
+        val rectFields = fields.filter { it.type == Rect::class.java }
+        val positionField = rectFields.firstOrNull { f ->
+            val r = runCatching { f.get(target) as? Rect }.getOrNull()
+            r != null && r !== boundsToSkip && !r.isEmpty
+        } ?: return null
+
+        var foundHolder: Field? = null
+        var foundImage: Field? = null
+        var foundBitmap: Field? = null
+        var foundInvalid: Field? = null
+
+        outer@ for (f in fields) {
+            if (!isCandidateObjectType(f.type)) continue
+            val value = runCatching { f.get(target) }.getOrNull() ?: continue
+            val valueFields = instanceFields(value.javaClass)
+
+            // Case A (1-hop): holder directly contains a non-null Bitmap.
+            val directBitmap = valueFields.firstOrNull { bf ->
+                bf.type == Bitmap::class.java && runCatching {
+                    val bmp = bf.get(value) as? Bitmap
+                    bmp != null && !bmp.isRecycled
+                }.getOrDefault(false)
+            }
+            if (directBitmap != null) {
+                foundHolder = f
+                foundImage = null
+                foundBitmap = directBitmap
+                foundInvalid = findInvalidFlagField(value.javaClass)
+                break@outer
+            }
+
+            // Case B (2-hop): holder -> image -> Bitmap (ColorOS 17 LayerBlurDrawable layout).
+            for (imgField in valueFields) {
+                if (!isCandidateObjectType(imgField.type)) continue
+                val image = runCatching { imgField.get(value) }.getOrNull() ?: continue
+                val nestedBitmap = instanceFields(image.javaClass).firstOrNull { bf ->
+                    bf.type == Bitmap::class.java && runCatching {
+                        val bmp = bf.get(image) as? Bitmap
+                        bmp != null && !bmp.isRecycled
+                    }.getOrDefault(false)
+                }
+                if (nestedBitmap != null) {
+                    foundHolder = f
+                    foundImage = imgField
+                    foundBitmap = nestedBitmap
+                    foundInvalid = findInvalidFlagField(image.javaClass)
+                    break@outer
+                }
+            }
+        }
+        val holderField = foundHolder ?: return null
+        val bitmapField = foundBitmap ?: return null
+
+        val lockField = fields.firstOrNull { (it.name == "v" || it.name == "q") && it.type == Any::class.java && runCatching { it.get(target) != null }.getOrDefault(false) }
+            ?: fields.firstOrNull { it.type == Any::class.java && runCatching { it.get(target) != null }.getOrDefault(false) }
+
+        return WallpaperFieldLayout(
+            lockField = lockField,
+            holderField = holderField,
+            imageField = foundImage,
+            bitmapField = bitmapField,
+            invalidFlagField = foundInvalid,
+            matrixField = matrixField,
+            positionField = positionField,
+        ).also { layout ->
+            wallpaperLayouts[cls] = layout
+            ModuleDebugLog.i(
+                "ColorGlass",
+                "Launcher wallpaper layout auto-discovered: cls=${cls.name} lock=${layout.lockField?.name} holder=${layout.holderField.name} image=${layout.imageField?.name} bmp=${layout.bitmapField.name} invalid=${layout.invalidFlagField?.name} matrix=${layout.matrixField.name} pos=${layout.positionField.name}",
+            )
+        }
+    }
+
     private fun readWallpaper(blurDrawable: Drawable): Wallpaper? = runCatching {
-        // 17.6.4 uses v/G/l/e. 17.5.5 uses q/B/k/d. Read the bitmap, transform and
-        // previous surface position under the same lock as the position callback.
-        val current = field(blurDrawable, "l") is Matrix
-        val lock = field(blurDrawable, if (current) "v" else "q") ?: return null
+        val layout = resolveWallpaperLayout(blurDrawable, blurDrawable.bounds) ?: return null
+        val lock = layout.lockField?.let { runCatching { it.get(blurDrawable) }.getOrNull() } ?: blurDrawable
         synchronized(lock) {
-            val holder = field(blurDrawable, if (current) "G" else "B") ?: return null
-            val image = field(holder, "a") ?: return null
-            if (field(image, "b") == true) return null
-            val bitmap = field(image, "a") as? Bitmap ?: return null
+            val holder = layout.holderField.get(blurDrawable) ?: return null
+            val image = if (layout.imageField != null) layout.imageField.get(holder) ?: return null else holder
+            if (layout.invalidFlagField?.get(image) == true) return null
+            val bitmap = layout.bitmapField.get(image) as? Bitmap ?: return null
             if (bitmap.isRecycled) return null
-            val matrix = field(blurDrawable, if (current) "l" else "k") as? Matrix ?: return null
-            val position = field(blurDrawable, if (current) "e" else "d") as? Rect ?: return null
+            val matrix = layout.matrixField.get(blurDrawable) as? Matrix ?: return null
+            val position = layout.positionField.get(blurDrawable) as? Rect ?: return null
             if (position.isEmpty) return null
             val bounds = blurDrawable.bounds
             if (bounds.isEmpty) return null
@@ -598,20 +786,64 @@ internal object NativeLauncherGlass {
     }
 
     private fun findBlurParam(blurDrawable: Drawable): Any? {
-        field(blurDrawable, "H")?.takeIf { it.toString().startsWith("BlurParam(") }?.let { return it }
-        var cls: Class<*>? = blurDrawable.javaClass
-        while (cls != null && cls != Any::class.java) {
-            for (f in cls.declaredFields) {
-                if (f.type.isPrimitive || f.type == String::class.java) continue
-                val value = runCatching {
-                    f.isAccessible = true
-                    f.get(blurDrawable)
-                }.getOrNull() ?: continue
-                if (value.toString().startsWith("BlurParam(")) return value
+        val cls = blurDrawable.javaClass
+        blurParamFields[cls]?.let { cached ->
+            val value = runCatching { cached.get(blurDrawable) }.getOrNull()
+            if (value != null && value.toString().startsWith("BlurParam(")) return value
+        }
+        findInstanceField(cls, "H")?.let { f ->
+            val value = runCatching { f.get(blurDrawable) }.getOrNull()
+            if (value != null && value.toString().startsWith("BlurParam(")) {
+                blurParamFields[cls] = f
+                return value
             }
-            cls = cls.superclass
+        }
+        for (f in instanceFields(cls)) {
+            if (f.type.isPrimitive || f.type == String::class.java) continue
+            val value = runCatching { f.get(blurDrawable) }.getOrNull() ?: continue
+            if (value.toString().startsWith("BlurParam(")) {
+                blurParamFields[cls] = f
+                return value
+            }
         }
         return null
+    }
+
+    internal fun resolveBlurParamRadiusField(param: Any): Field? {
+        val cls = param.javaClass
+        blurParamRadiusFields[cls]?.let { return it }
+        val intFields = instanceFields(cls).filter {
+            it.type == Int::class.javaPrimitiveType || it.type == java.lang.Integer::class.java
+        }
+        if (intFields.isEmpty()) return null
+        val parsed = blurParamRadiusRegex.find(param.toString())?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val matched = (if (parsed != null) {
+            intFields.firstOrNull { (runCatching { it.get(param) as? Number }.getOrNull()?.toInt()) == parsed }
+        } else null)
+            ?: intFields.firstOrNull { it.name == "c" }
+            ?: intFields.firstOrNull {
+                val v = runCatching { it.get(param) as? Number }.getOrNull()?.toInt()
+                v != null && v in 1..500
+            }
+            ?: intFields.first()
+        blurParamRadiusFields[cls] = matched
+        return matched
+    }
+
+    internal fun cloneBlurParamWithRadius(currentParam: Any, targetRadius: Int): Any? {
+        val radiusField = resolveBlurParamRadiusField(currentParam) ?: return null
+        val paramClass = currentParam.javaClass
+        val ctor = paramClass.getDeclaredConstructor().apply { isAccessible = true }
+        val cloned = ctor.newInstance()
+        for (f in instanceFields(paramClass)) {
+            f.set(cloned, f.get(currentParam))
+        }
+        if (radiusField.type == Int::class.javaPrimitiveType) {
+            radiusField.setInt(cloned, targetRadius)
+        } else {
+            radiusField.set(cloned, targetRadius)
+        }
+        return cloned
     }
 
     private fun findBlurParamCommitMethod(target: Any, paramClass: Class<*>): Method? {
@@ -636,7 +868,8 @@ internal object NativeLauncherGlass {
         feature: LiquidGlassFeature,
     ) {
         val currentParam = findBlurParam(blurDrawable) ?: return
-        val currentRadius = (field(currentParam, "c") as? Number)?.toInt() ?: return
+        val radiusField = resolveBlurParamRadiusField(currentParam) ?: return
+        val currentRadius = (runCatching { radiusField.get(currentParam) as? Number }.getOrNull())?.toInt() ?: return
         if (entry.originalLayerBlurRadius == null) {
             entry.originalLayerBlurRadius = currentRadius
         }
@@ -657,18 +890,8 @@ internal object NativeLauncherGlass {
         knownParam: Any? = null,
     ): Boolean = runCatching {
         val currentParam = knownParam ?: findBlurParam(blurDrawable) ?: return@runCatching false
-        val paramClass = currentParam.javaClass
-        val ctor = paramClass.getDeclaredConstructor().apply { isAccessible = true }
-        val cloned = ctor.newInstance()
-        for (name in arrayOf("a", "b", "d", "e")) {
-            val f = paramClass.declaredFields.firstOrNull { it.name == name } ?: continue
-            f.isAccessible = true
-            f.set(cloned, f.get(currentParam))
-        }
-        val radiusField = paramClass.declaredFields.firstOrNull { it.name == "c" } ?: return@runCatching false
-        radiusField.isAccessible = true
-        radiusField.setInt(cloned, targetRadius)
-        val commit = findBlurParamCommitMethod(blurDrawable, paramClass) ?: return@runCatching false
+        val cloned = cloneBlurParamWithRadius(currentParam, targetRadius) ?: return@runCatching false
+        val commit = findBlurParamCommitMethod(blurDrawable, currentParam.javaClass) ?: return@runCatching false
         commit.invoke(blurDrawable, cloned, null)
         true
     }.onFailure {
